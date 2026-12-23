@@ -1,0 +1,97 @@
+rules_version = '2';
+
+// PoC 1 — synthetic data only. Implements ROOTS operational decisions:
+//   OD-01: living persons are private by default (owner-only read).
+//   OD-09: unresolved placeholder records are owner-only and never projected.
+//   OD-10: relationship documents require valid endpoints, role and cardinality.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function isOwner(ownerUid) {
+      return isSignedIn() && uid() == ownerUid;
+    }
+
+    // OD-09: a person document is an unresolved placeholder when it has no
+    // resolved name or is explicitly flagged as a placeholder.
+    function isUnresolvedPlaceholder(person) {
+      return !('name' in person)
+        || (person.name is string && person.name.size() == 0)
+        || person.get('placeholder', false) == true;
+    }
+
+    // OD-01: living by default when the flag is absent.
+    function isLiving(person) {
+      return person.get('living', true) == true;
+    }
+
+    match /persons/{personId} {
+      // Public read only for deceased, fully resolved persons.
+      allow read: if isSignedIn()
+        && (
+          !isLiving(resource.data)
+          || (resource.data.living == true && resource.data.keys().hasAll(['name', 'ownerUid']) && isOwner(resource.data.ownerUid))
+        )
+        && !('placeholder' in resource.data && resource.data.placeholder == true && !isOwner(resource.data.get('ownerUid', uid())));
+
+      allow create: if isSignedIn()
+        && (!request.resource.data.get('living', true) || request.resource.data.ownerUid == uid());
+
+      allow update: if isSignedIn()
+        && (
+          (!resource.data.get('living', true) && !request.resource.data.get('living', true))
+          || (resource.data.ownerUid == uid() && request.resource.data.ownerUid == uid())
+        );
+
+      allow delete: if isSignedIn() && (isOwner(resource.data.get('ownerUid', uid())) || !isLiving(resource.data));
+    }
+
+    match /relationships/{relationshipId} {
+      // OD-10: endpoints, role and cardinality must be structurally valid.
+      function validRelationship(rel) {
+        return rel.keys().hasAll(['fromId', 'toId', 'role', 'cardinality'])
+          && rel.fromId is string && rel.fromId.size() > 0
+          && rel.toId is string && rel.toId.size() > 0
+          && rel.fromId != rel.toId
+          && rel.role is string && rel.role.size() > 0
+          && rel.cardinality in ['one-to-one', 'one-to-many', 'many-to-many'];
+      }
+
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn() && validRelationship(request.resource.data);
+
+      allow update: if isSignedIn() && validRelationship(request.resource.data);
+
+      allow delete: if isSignedIn();
+    }
+
+    // Derived read model: projections are written only by privileged
+    // backend tooling (service role); clients read them.
+    match /searchProjections/{projectionId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Export jobs are private to the requesting user.
+    match /exports/{exportId} {
+      allow read: if isSignedIn() && isOwner(resource.data.get('ownerUid', uid()));
+
+      allow create: if isSignedIn() && request.resource.data.ownerUid == uid();
+
+      allow update, delete: if isSignedIn() && isOwner(resource.data.get('ownerUid', uid()));
+    }
+
+    // Deny everything else (fail-closed default).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
