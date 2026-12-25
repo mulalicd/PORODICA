@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 
 type TreeRecord = Record<string, unknown>;
 type EvidenceFilter = 'all' | 'sourced' | 'unconfirmed';
+type ViewMode = 'graph' | 'cards';
 
 interface MediaItem {
   relativePath: string;
@@ -68,6 +69,14 @@ const filterButtonActive: CSSProperties = {
   background: '#0f172a',
   borderColor: '#0f172a',
   color: '#ffffff'
+};
+
+const graphWrapperStyle: CSSProperties = {
+  overflowX: 'auto',
+  border: '1px solid #cbd5e1',
+  borderRadius: '0.5rem',
+  background: '#f8fafc',
+  padding: '1rem'
 };
 
 const generationGroupStyle: CSSProperties = {
@@ -377,6 +386,134 @@ function computeGenerations(
     }));
 }
 
+function SvgGenerationGraph({
+  generations,
+  relationships,
+  selectedPersonId,
+  onSelectPerson
+}: {
+  generations: Array<{ level: number; members: TreeRecord[] }>;
+  relationships: TreeRecord[];
+  selectedPersonId: string | null;
+  onSelectPerson: (id: string) => void;
+}) {
+  const nodeWidth = 176;
+  const nodeHeight = 52;
+  const colGap = 18;
+  const rowGap = 64;
+  const padX = 24;
+  const padY = 28;
+
+  const { positions, width, height } = useMemo(() => {
+    const map = new Map<string, { x: number; y: number; person: TreeRecord }>();
+    const maxCols = Math.max(1, ...generations.map((g) => g.members.length));
+    const totalWidth = Math.max(680, padX * 2 + maxCols * nodeWidth + (maxCols - 1) * colGap);
+
+    generations.forEach((gen, rowIdx) => {
+      const rowWidth = gen.members.length * nodeWidth + (gen.members.length - 1) * colGap;
+      const startX = (totalWidth - rowWidth) / 2;
+      const y = padY + rowIdx * (nodeHeight + rowGap);
+
+      gen.members.forEach((person, colIdx) => {
+        const id = personId(person);
+        const x = startX + colIdx * (nodeWidth + colGap);
+        map.set(id, { x, y, person });
+      });
+    });
+
+    const totalHeight = Math.max(
+      180,
+      padY * 2 + generations.length * nodeHeight + Math.max(0, generations.length - 1) * rowGap
+    );
+
+    return { positions: map, width: totalWidth, height: totalHeight };
+  }, [generations]);
+
+  const edges = useMemo(() => {
+    return relationships
+      .filter((rel) => text(rel.direction, 'parent_to_child') === 'parent_to_child')
+      .map((rel) => {
+        const fromPos = positions.get(fromPerson(rel));
+        const toPos = positions.get(toPerson(rel));
+        if (!fromPos || !toPos) return null;
+        return {
+          id: relationshipId(rel),
+          x1: fromPos.x + nodeWidth / 2,
+          y1: fromPos.y + nodeHeight,
+          x2: toPos.x + nodeWidth / 2,
+          y2: toPos.y
+        };
+      })
+      .filter((e): e is { id: string; x1: number; y1: number; x2: number; y2: number } => e !== null);
+  }, [relationships, positions]);
+
+  return (
+    <div style={graphWrapperStyle}>
+      <svg width={width} height={height} role="img" aria-label="SVG family tree by generation">
+        {edges.map((edge) => {
+          const midY = (edge.y1 + edge.y2) / 2;
+          return (
+            <path
+              key={edge.id}
+              d={`M ${edge.x1} ${edge.y1} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2}`}
+              fill="none"
+              stroke="#94a3b8"
+              strokeWidth="1.5"
+            />
+          );
+        })}
+
+        {Array.from(positions.entries()).map(([id, { x, y, person }]) => {
+          const placeholder = isPlaceholder(person);
+          const isSelected = selectedPersonId === id;
+          const birthYear = numberOrNull(person.birthYear);
+          const rawName = personName(person);
+          const label = rawName.length > 22 ? `${rawName.slice(0, 21)}…` : rawName;
+
+          return (
+            <g
+              key={id}
+              onClick={() => onSelectPerson(id)}
+              style={{ cursor: 'pointer' }}
+            >
+              <rect
+                x={x}
+                y={y}
+                width={nodeWidth}
+                height={nodeHeight}
+                rx={8}
+                fill={placeholder ? '#fef3c7' : isSelected ? '#e0f2fe' : '#ffffff'}
+                stroke={isSelected ? '#0f172a' : placeholder ? '#9a6700' : '#64748b'}
+                strokeWidth={isSelected ? 2.5 : 1.25}
+                strokeDasharray={placeholder ? '4 3' : undefined}
+              />
+              <text
+                x={x + nodeWidth / 2}
+                y={y + 22}
+                textAnchor="middle"
+                fontSize="12"
+                fontWeight="600"
+                fill="#0f172a"
+              >
+                {label}
+              </text>
+              <text
+                x={x + nodeWidth / 2}
+                y={y + 39}
+                textAnchor="middle"
+                fontSize="10"
+                fill="#475569"
+              >
+                {birthYear !== null ? `b. ${birthYear}` : placeholder ? 'placeholder' : id}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 export default function FamilyTree({
   persons,
   relationships,
@@ -384,6 +521,7 @@ export default function FamilyTree({
 }: FamilyTreeProps) {
   const [query, setQuery] = useState('');
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('graph');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
 
@@ -511,6 +649,22 @@ export default function FamilyTree({
             aria-label="Search persons and relationships"
             style={searchInputStyle}
           />
+          <div style={filterGroupStyle} role="group" aria-label="View mode">
+            <button
+              type="button"
+              onClick={() => setViewMode('graph')}
+              style={viewMode === 'graph' ? filterButtonActive : filterButtonBase}
+            >
+              SVG Graph
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              style={viewMode === 'cards' ? filterButtonActive : filterButtonBase}
+            >
+              Cards
+            </button>
+          </div>
           <div style={filterGroupStyle} role="group" aria-label="Evidence filter">
             <button
               type="button"
@@ -535,7 +689,7 @@ export default function FamilyTree({
             </button>
           </div>
           <span style={metaTextStyle}>
-            Showing {visibleCount}/{persons.length} persons Ã‚Â· {filteredRelationships.length}/{relationships.length} relationships
+            Showing {visibleCount}/{persons.length} persons · {filteredRelationships.length}/{relationships.length} relationships
           </span>
         </div>
 
@@ -545,6 +699,13 @@ export default function FamilyTree({
             <p style={{ margin: 0 }}>No synthetic persons.</p>
           ) : filteredGenerations.length === 0 ? (
             <p style={{ margin: 0 }}>No persons match the current search or filter.</p>
+          ) : viewMode === 'graph' ? (
+            <SvgGenerationGraph
+              generations={filteredGenerations}
+              relationships={relationships}
+              selectedPersonId={selectedPersonId}
+              onSelectPerson={setSelectedPersonId}
+            />
           ) : (
             filteredGenerations.map(({ level, members }) => (
               <div key={level} style={generationGroupStyle}>
@@ -636,7 +797,7 @@ export default function FamilyTree({
                       >
                         {fromName}
                       </button>{' '}
-                      ({fromId}) Ã¢â€ â€™{' '}
+                      ({fromId}) →{' '}
                       <button
                         type="button"
                         onClick={() => setSelectedPersonId(toId)}
@@ -717,7 +878,7 @@ export default function FamilyTree({
                     const fromId = fromPerson(rel);
                     const toId = toPerson(rel);
                     const otherId = fromId === selectedPersonId ? toId : fromId;
-                    const directionLabel = fromId === selectedPersonId ? 'Outgoing Ã¢â€ â€™' : 'Ã¢â€ Â Incoming';
+                    const directionLabel = fromId === selectedPersonId ? 'Outgoing →' : '← Incoming';
                     const type = text(rel.relationshipType) || text(rel.role) || 'relationship';
                     return (
                       <li key={id} style={cardStyle}>
@@ -782,6 +943,7 @@ export default function FamilyTree({
                 </ul>
               )}
             </div>
+
             <div style={generationGroupStyle}>
               <h4 style={{ margin: 0 }}>Evidence & Claims ({selectedEvidence.length})</h4>
               {selectedEvidence.length === 0 ? (
