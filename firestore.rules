@@ -1,127 +1,55 @@
 rules_version = '2';
-
-// PoC 1 — synthetic data only. Implements ROOTS operational decisions:
-//   OD-01: living persons are private by default (owner-only read).
-//   OD-09: unresolved placeholder records are owner-only and never projected.
-//   OD-10: relationship documents require valid endpoints, role and cardinality.
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function uid() {
-      return request.auth.uid;
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/app_users/$(uid));
     }
 
-    function isOwner(ownerUid) {
-      return isSignedIn() && uid() == ownerUid;
+    function isActiveMember() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/app_users/$(request.auth.uid)) &&
+        userDoc(request.auth.uid).data.status == 'active';
     }
 
-    // OD-09: a person document is an unresolved placeholder when it has no
-    // resolved name or is explicitly flagged as a placeholder.
-    function isUnresolvedPlaceholder(person) {
-      return !('name' in person)
-        || (person.name is string && person.name.size() == 0)
-        || person.get('placeholder', false) == true;
+    function isAdmin() {
+      return isActiveMember() &&
+        userDoc(request.auth.uid).data.role == 'admin';
     }
 
-    // OD-01: living by default when the flag is absent.
-    function isLiving(person) {
-      return person.get('living', true) == true;
+    match /app_users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
     }
 
     match /persons/{personId} {
-      // Public read only for deceased, fully resolved persons.
-      allow read: if isSignedIn()
-        && (
-          !isLiving(resource.data)
-          || (resource.data.living == true && resource.data.keys().hasAll(['name', 'ownerUid']) && isOwner(resource.data.ownerUid))
-        )
-        && !('placeholder' in resource.data && resource.data.placeholder == true && !isOwner(resource.data.get('ownerUid', uid())));
-
-      allow create: if isSignedIn()
-        && (!request.resource.data.get('living', true) || request.resource.data.ownerUid == uid());
-
-      allow update: if isSignedIn()
-        && (
-          (!resource.data.get('living', true) && !request.resource.data.get('living', true))
-          || (resource.data.ownerUid == uid() && request.resource.data.ownerUid == uid())
-        );
-
-      allow delete: if isSignedIn() && (isOwner(resource.data.get('ownerUid', uid())) || !isLiving(resource.data));
+      allow read: if isActiveMember() || (resource.data.ownerUid == request.auth.uid);
+      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
     }
 
     match /relationships/{relationshipId} {
-      // OD-10: endpoints, role and cardinality must be structurally valid.
-      function validRelationship(rel) {
-        return rel.keys().hasAll(['fromId', 'toId', 'role', 'cardinality'])
-          && rel.fromId is string && rel.fromId.size() > 0
-          && rel.toId is string && rel.toId.size() > 0
-          && rel.fromId != rel.toId
-          && rel.role is string && rel.role.size() > 0
-          && rel.cardinality in ['one-to-one', 'one-to-many', 'many-to-many'];
-      }
-
-      allow read: if isSignedIn();
-
-      allow create: if isSignedIn() && validRelationship(request.resource.data);
-
-      allow update: if isSignedIn() && validRelationship(request.resource.data);
-
-      allow delete: if isSignedIn();
+      allow read: if isActiveMember() || (resource.data.ownerUid == request.auth.uid);
+      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
     }
 
     match /evidence/{evidenceId} {
-      function validEvidence(evidence) {
-        return evidence.keys().hasAll(['evidenceId', 'kind', 'ownerUid'])
-          && evidence.evidenceId is string && evidence.evidenceId.size() > 0
-          && evidence.ownerUid is string && evidence.ownerUid.size() > 0
-          && evidence.kind in ['primary_source', 'record', 'unconfirmed_claim']
-          && (
-            (evidence.kind == 'primary_source'
-              && evidence.keys().hasAll(['reference'])
-              && evidence.reference is string && evidence.reference.size() > 0)
-            || (evidence.kind == 'record'
-              && evidence.keys().hasAll(['recordReference'])
-              && evidence.recordReference is string && evidence.recordReference.size() > 0)
-            || (evidence.kind == 'unconfirmed_claim'
-              && evidence.keys().hasAll(['claim'])
-              && evidence.claim is string && evidence.claim.size() > 0)
-          );
-      }
-
-      allow read: if isSignedIn() && isOwner(resource.data.get('ownerUid', ''));
-      allow create: if isSignedIn()
-        && request.resource.data.get('ownerUid', '') == uid()
-        && validEvidence(request.resource.data);
-      allow update: if isSignedIn()
-        && isOwner(resource.data.get('ownerUid', ''))
-        && isOwner(request.resource.data.get('ownerUid', ''))
-        && validEvidence(request.resource.data);
-      allow delete: if isSignedIn() && isOwner(resource.data.get('ownerUid', ''));
+      allow read: if isActiveMember() || (resource.data.ownerUid == request.auth.uid);
+      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
     }
 
-    // Derived read model: projections are written only by privileged
-    // backend tooling (service role); clients read them.
-    match /searchProjections/{projectionId} {
-      allow read: if true;
-      allow write: if false;
-    }
-
-    // Export jobs are private to the requesting user.
-    match /exports/{exportId} {
-      allow read: if isSignedIn() && isOwner(resource.data.get('ownerUid', uid()));
-
-      allow create: if isSignedIn() && request.resource.data.ownerUid == uid();
-
-      allow update, delete: if isSignedIn() && isOwner(resource.data.get('ownerUid', uid()));
-    }
-
-    // Deny everything else (fail-closed default).
-    match /{document=**} {
-      allow read, write: if false;
+    match /submission_queue/{submissionId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isActiveMember() &&
+        request.resource.data.submittedByUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.targetPersonId is string &&
+        request.resource.data.targetPersonId.size() > 0 &&
+        request.resource.data.description is string &&
+        request.resource.data.description.size() > 0;
+      allow update, delete: if isAdmin();
     }
   }
 }
