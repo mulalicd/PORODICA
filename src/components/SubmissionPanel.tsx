@@ -6,16 +6,14 @@ import {
   type SubmissionRecord,
   type SubmissionStatus
 } from '../lib/governance';
-import {
-  collection,
+import { collection,
   doc,
   getDocs,
   orderBy,
   query,
   setDoc,
   updateDoc,
-  where
-} from 'firebase/firestore';
+  where, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 interface PersonOption {
@@ -98,6 +96,23 @@ function statusBadgeStyle(status: SubmissionStatus): CSSProperties {
     return { ...badgeBase, background: '#fee2e2', color: '#991b1b' };
   }
   return { ...badgeBase, background: '#fef3c7', color: '#92400e' };
+}
+
+
+function buildSearchTokens(displayName: string): string[] {
+  const words = displayName
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const tokens = new Set<string>();
+  for (const w of words) {
+    for (let i = 1; i <= w.length; i++) {
+      tokens.add(w.slice(0, i));
+    }
+  }
+  return Array.from(tokens);
 }
 
 export default function SubmissionPanel({
@@ -239,27 +254,110 @@ export default function SubmissionPanel({
 
   async function handleReview(submissionId: string, decision: 'approved' | 'rejected') {
     if (!isAdmin) return;
-    const reviewedAt = new Date().toISOString();
+    const item = submissions.find((s) => s.submissionId === submissionId);
+    if (!item) return;
+
+    const now = new Date().toISOString();
     try {
-      await updateDoc(doc(db, 'submission_queue', submissionId), {
-        status: decision,
-        reviewedByUid: currentUserUid,
-        reviewedAt
-      });
+      const batch = writeBatch(db);
+      const subRef = doc(db, 'submission_queue', submissionId);
+
+      if (decision === 'approved') {
+        const suffix = submissionId.replace(/^sub-/, '');
+        if (item.targetPersonId === 'NEW_PERSON' && item.proposedPersonName) {
+          const personId = `p-sub-${suffix}`;
+          const displayName = item.proposedPersonName.trim();
+          const normalizedName = displayName
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+
+          batch.set(doc(db, 'persons', personId), {
+            personId,
+            name: displayName,
+            displayName,
+            living: true,
+            isLiving: true,
+            visibility: 'private',
+            placeholder: false,
+            recordKind: 'person',
+            ownerUid: currentUserUid,
+            sourceSubmissionId: submissionId,
+            updatedAt: now
+          });
+
+          batch.set(doc(db, 'searchProjections', personId), {
+            projectionId: personId,
+            entityId: personId,
+            personId,
+            ownerUid: currentUserUid,
+            displayName,
+            normalizedName,
+            living: true,
+            privacyClass: 'private',
+            tokens: buildSearchTokens(displayName),
+            updatedAt: now
+          });
+
+          batch.update(subRef, {
+            status: 'approved',
+            reviewedByUid: currentUserUid,
+            reviewedAt: now,
+            promotedEntityType: 'person',
+            promotedEntityId: personId
+          });
+        } else {
+          const evidenceId = `ev-sub-${suffix}`;
+          const evData: Record<string, unknown> = {
+            evidenceId,
+            kind: 'unconfirmed_claim',
+            type: 'unconfirmed_claim',
+            evidenceType: 'unconfirmed_claim',
+            title: item.fileName || item.description.slice(0, 60),
+            description: item.description,
+            reference: item.fileRef || '',
+            ownerUid: currentUserUid,
+            sourceSubmissionId: submissionId,
+            createdAt: now
+          };
+          if (item.targetPersonId && item.targetPersonId !== 'FAMILY_GENERAL' && item.targetPersonId !== 'NEW_PERSON') {
+            evData.personId = item.targetPersonId;
+            evData.subjectPersonId = item.targetPersonId;
+          }
+          batch.set(doc(db, 'evidence', evidenceId), evData);
+
+          batch.update(subRef, {
+            status: 'approved',
+            reviewedByUid: currentUserUid,
+            reviewedAt: now,
+            promotedEntityType: 'evidence',
+            promotedEntityId: evidenceId
+          });
+        }
+      } else {
+        batch.update(subRef, {
+          status: 'rejected',
+          reviewedByUid: currentUserUid,
+          reviewedAt: now
+        });
+      }
+
+      await batch.commit();
+      setNotice(
+        decision === 'approved'
+          ? 'Prijedlog odobren i automatski upisan u kanonsku kolekciju.'
+          : 'Prijedlog odbijen.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'A?uriranje statusa u Firestore nije uspjelo.');
       return;
     }
+
     setSubmissions((prev) =>
-      prev.map((item) =>
-        item.submissionId === submissionId
-          ? {
-              ...item,
-              status: decision,
-              reviewedByUid: currentUserUid,
-              reviewedAt: new Date().toISOString()
-            }
-          : item
+      prev.map((s) =>
+        s.submissionId === submissionId
+          ? { ...s, status: decision, reviewedByUid: currentUserUid, reviewedAt: now }
+          : s
       )
     );
   }
