@@ -7,10 +7,12 @@ import {
   signOut,
   type User
 } from 'firebase/auth';
+import FamilyTree from '../components/FamilyTree';
 import { auth } from '../lib/firebase';
 import {
   getExportScope,
   searchPeople,
+  writeEvidence,
   writePerson,
   writeRelationship
 } from '../lib/repository';
@@ -22,6 +24,41 @@ const emptyScope: CanonicalScope = {
   evidence: [],
   searchProjections: []
 };
+
+function recordText(
+  record: Record<string, unknown>,
+  ...keys: string[]
+): string {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+  }
+  return '';
+}
+
+function personOptionLabel(person: Record<string, unknown>): string {
+  const name = recordText(person, 'displayName', 'name') || 'Unresolved Placeholder';
+  return `${name} (${recordText(person, 'personId')})`;
+}
+
+function relationshipOptionLabel(
+  relationship: Record<string, unknown>
+): string {
+  const from =
+    recordText(relationship, 'fromPersonId', 'fromId') || 'unknown';
+  const to = recordText(relationship, 'toPersonId', 'toId') || 'unknown';
+  return `${recordText(relationship, 'relationshipId')} (${from} → ${to})`;
+}
+
+function evidenceTitle(evidence: Record<string, unknown>): string {
+  return (
+    recordText(evidence, 'title', 'reference', 'recordReference', 'claim') ||
+    recordText(evidence, 'evidenceId') ||
+    'Synthetic evidence'
+  );
+}
 
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
@@ -131,6 +168,52 @@ export default function Home() {
     }
   }
 
+  async function addEvidence(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!user || mode !== 'owner') {
+      return;
+    }
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const personId = String(data.get('personId') ?? '');
+    const relationshipId = String(data.get('relationshipId') ?? '');
+    const kind = String(data.get('kind'));
+    const title = String(data.get('title') ?? '').trim();
+    const description = String(data.get('description') ?? '').trim();
+    const reference = String(data.get('reference') ?? '').trim();
+    try {
+      if ((!personId && !relationshipId) || (personId && relationshipId)) {
+        throw new Error('Link evidence to exactly one person or relationship');
+      }
+      if (!title && !description && !reference) {
+        throw new Error('Evidence text is required');
+      }
+      const input: Record<string, unknown> = {
+        evidenceId: `synthetic-evidence-${Date.now()}`,
+        kind,
+        title: title || undefined,
+        description: description || undefined,
+        reference: reference || undefined,
+        subjectPersonId: personId || undefined,
+        subjectRelationshipId: relationshipId || undefined
+      };
+      if (kind === 'primary_source') {
+        input.reference = reference || title || description;
+      } else if (kind === 'record') {
+        input.recordReference = reference || title || description;
+      } else if (kind === 'unconfirmed_claim') {
+        input.claim = description || reference || title;
+      } else {
+        throw new Error('Unsupported evidence type');
+      }
+      await writeEvidence(input, user.uid);
+      form.reset();
+      await refreshData(user);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to add evidence');
+    }
+  }
+
   async function runSearch(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     try {
@@ -223,6 +306,121 @@ export default function Home() {
           <button type="submit" disabled={!user || mode !== 'owner'}>Add relationship</button>
         </form>
       </section>
+
+      <section>
+        <h2>Add evidence</h2>
+        <form onSubmit={addEvidence} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
+          <label>
+            Evidence type
+            <select name="kind" defaultValue="primary_source">
+              <option value="primary_source">Primary source</option>
+              <option value="record">Record</option>
+              <option value="unconfirmed_claim">Unconfirmed claim</option>
+            </select>
+          </label>
+          <label>
+            Title
+            <input name="title" type="text" />
+          </label>
+          <label>
+            Description
+            <textarea name="description" rows={3} />
+          </label>
+          <label>
+            Reference / claim / record reference
+            <input name="reference" type="text" />
+          </label>
+          <label>
+            Person
+            <select name="personId" defaultValue="">
+              <option value="">No person</option>
+              {scope.persons.map((person, index) => (
+                <option
+                  key={String(person.personId ?? index)}
+                  value={String(person.personId ?? '')}
+                >
+                  {personOptionLabel(person)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Relationship
+            <select name="relationshipId" defaultValue="">
+              <option value="">No relationship</option>
+              {scope.relationships.map((relationship, index) => (
+                <option
+                  key={String(relationship.relationshipId ?? index)}
+                  value={String(relationship.relationshipId ?? '')}
+                >
+                  {relationshipOptionLabel(relationship)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" disabled={!user || mode !== 'owner'}>
+            Add evidence
+          </button>
+        </form>
+      </section>
+
+      <section>
+        <h2>Evidence</h2>
+        {scope.evidence.length === 0 ? (
+          <p>No synthetic evidence.</p>
+        ) : (
+          <ul style={{ display: 'grid', gap: '0.5rem', padding: 0, listStyle: 'none' }}>
+            {scope.evidence.map((evidence, index) => {
+              const unconfirmed = evidence.kind === 'unconfirmed_claim';
+              const primary = evidence.kind === 'primary_source';
+              const badge = unconfirmed
+                ? 'Unconfirmed claim'
+                : primary
+                  ? 'Primary source'
+                  : 'Record';
+              const background = unconfirmed
+                ? '#fff4ce'
+                : primary
+                  ? '#dcfce7'
+                  : '#e2e8f0';
+              const link = recordText(evidence, 'subjectPersonId')
+                ? `Person: ${recordText(evidence, 'subjectPersonId')}`
+                : `Relationship: ${recordText(evidence, 'subjectRelationshipId') || 'unknown'}`;
+              return (
+                <li
+                  key={String(evidence.evidenceId ?? index)}
+                  style={{
+                    display: 'grid',
+                    gap: '0.25rem',
+                    padding: '0.5rem',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '0.25rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <strong>{evidenceTitle(evidence)}</strong>
+                    <span style={{ padding: '0.1rem 0.4rem', borderRadius: '0.25rem', background }}>
+                      {badge}
+                    </span>
+                  </div>
+                  <span>
+                    {recordText(evidence, 'description', 'claim', 'reference', 'recordReference')}
+                  </span>
+                  <small>
+                    {recordText(evidence, 'evidenceId')} · {link}
+                  </small>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <FamilyTree
+        persons={scope.persons}
+        relationships={scope.relationships}
+        evidence={scope.evidence}
+      />
 
       <section>
         <h2>Search</h2>

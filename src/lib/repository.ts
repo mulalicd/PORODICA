@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import {
+  evidenceToFirestore,
   personToFirestore,
   relationshipToFirestore,
   withoutUndefined
@@ -85,6 +86,21 @@ export async function writeRelationship(
   );
 }
 
+export async function writeEvidence(
+  input: unknown,
+  ownerUid: string
+): Promise<void> {
+  requireOwner(ownerUid);
+  const record = evidenceToFirestore(input, ownerUid);
+  const evidenceId = record.evidenceId as string;
+  const evidenceRef = doc(db, 'evidence', evidenceId);
+  await setDoc(evidenceRef, withoutUndefined(record));
+  const confirmation = await getDoc(evidenceRef);
+  if (!confirmation.exists()) {
+    throw new Error('Evidence not found after setDoc');
+  }
+}
+
 export async function listPersons(
   ownerUid: string
 ): Promise<Array<Record<string, unknown>>> {
@@ -113,6 +129,15 @@ export async function listRelationships(
 ): Promise<Array<Record<string, unknown>>> {
   const snapshot = await getDocs(
     query(collection(db, 'relationships'), where('ownerUid', '==', ownerUid))
+  );
+  return snapshot.docs.map((document) => document.data());
+}
+
+export async function listEvidence(
+  ownerUid: string
+): Promise<Array<Record<string, unknown>>> {
+  const snapshot = await getDocs(
+    query(collection(db, 'evidence'), where('ownerUid', '==', ownerUid))
   );
   return snapshot.docs.map((document) => document.data());
 }
@@ -149,15 +174,16 @@ export async function searchPeople(
 export async function getExportScope(
   ownerUid: string
 ): Promise<CanonicalScope> {
-  const [persons, relationships, searchProjections] = await Promise.all([
+  const [persons, relationships, evidence, searchProjections] = await Promise.all([
     listPersons(ownerUid),
     listRelationships(ownerUid),
+    listEvidence(ownerUid),
     listSearchProjections()
   ]);
   return {
     persons,
     relationships,
-    evidence: [],
+    evidence,
     searchProjections: searchProjections.filter(
       (projection) =>
         projection.privacyClass !== 'private' ||

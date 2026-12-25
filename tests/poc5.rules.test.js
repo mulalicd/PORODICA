@@ -1,0 +1,110 @@
+const {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment
+} = require('@firebase/rules-unit-testing');
+const {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  where
+} = require('firebase/firestore');
+
+let env;
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-roots-poc',
+    firestore: {
+      rules: require('fs').readFileSync('firestore.rules', 'utf8'),
+      host: '127.0.0.1',
+      port: 8080
+    }
+  });
+});
+
+afterAll(async () => {
+  await env.cleanup();
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+});
+
+function dbFor(uid) {
+  return env.authenticatedContext(uid).firestore();
+}
+
+async function seedEvidence() {
+  const owner = dbFor('owner-1');
+  await setDoc(doc(owner, 'evidence', 'evidence-1'), {
+    evidenceId: 'evidence-1',
+    kind: 'primary_source',
+    reference: 'synthetic-source-1',
+    subjectPersonId: 'person-1',
+    ownerUid: 'owner-1'
+  });
+}
+
+test('owner can create and list owned evidence', async () => {
+  const owner = dbFor('owner-1');
+  await assertSucceeds(
+    setDoc(doc(owner, 'evidence', 'evidence-1'), {
+      evidenceId: 'evidence-1',
+      kind: 'unconfirmed_claim',
+      claim: 'Synthetic unconfirmed claim',
+      subjectRelationshipId: 'rel-1',
+      ownerUid: 'owner-1'
+    })
+  );
+
+  const snapshot = await assertSucceeds(
+    getDocs(
+      query(collection(owner, 'evidence'), where('ownerUid', '==', 'owner-1'))
+    )
+  );
+  expect(snapshot.size).toBe(1);
+});
+
+test('other users cannot read or list another owner evidence', async () => {
+  await seedEvidence();
+  const other = dbFor('other-1');
+
+  await assertFails(getDoc(doc(other, 'evidence', 'evidence-1')));
+  await assertFails(
+    getDocs(
+      query(collection(other, 'evidence'), where('ownerUid', '==', 'owner-1'))
+    )
+  );
+
+  const ownEmptyResult = await assertSucceeds(
+    getDocs(
+      query(collection(other, 'evidence'), where('ownerUid', '==', 'other-1'))
+    )
+  );
+  expect(ownEmptyResult.empty).toBe(true);
+});
+
+test('evidence rules reject invalid records and ownership spoofing', async () => {
+  const owner = dbFor('owner-1');
+  const other = dbFor('other-1');
+
+  await assertFails(
+    setDoc(doc(owner, 'evidence', 'invalid'), {
+      evidenceId: 'invalid',
+      kind: 'primary_source',
+      ownerUid: 'owner-1'
+    })
+  );
+  await assertFails(
+    setDoc(doc(other, 'evidence', 'spoofed'), {
+      evidenceId: 'spoofed',
+      kind: 'record',
+      recordReference: 'synthetic-record-1',
+      ownerUid: 'owner-1'
+    })
+  );
+});

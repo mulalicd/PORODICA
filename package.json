@@ -2,7 +2,7 @@
   "name": "porodica-poc1-firestore-emulator",
   "version": "0.1.0",
   "private": true,
-  "description": "PoC 1 through PoC 4 for the ROOTS data model using synthetic data only.",
+  "description": "PoC 1 through PoC 5 for the ROOTS data model using synthetic data only.",
   "scripts": {
     "dev": "cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 next dev",
     "emulators": "firebase emulators:start",
@@ -11,7 +11,9 @@
     "test:poc3": "jest --runInBand tests/poc3.export.test.js",
     "test:poc4": "jest --runInBand tests/poc4.emulator.test.js",
     "test:poc4:rules": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc4.rules.test.js\"",
-    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules"
+    "test:poc5": "jest --runInBand tests/poc5.evidence.test.js",
+    "test:poc5:rules": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc5.rules.test.js\"",
+    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules && npm run test:poc5 && npm run test:poc5:rules"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",
