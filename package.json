@@ -2,19 +2,23 @@
   "name": "porodica-poc1-firestore-emulator",
   "version": "0.1.0",
   "private": true,
-  "description": "PoC 1, PoC 2 and PoC 3 for the ROOTS data model using synthetic data only.",
+  "description": "PoC 1 through PoC 4 for the ROOTS data model using synthetic data only.",
   "scripts": {
-    "dev": "next dev",
-    "emulators": "firebase emulators:start --only firestore",
+    "dev": "cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 next dev",
+    "emulators": "firebase emulators:start",
     "test:poc1": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc1.rules.test.js\"",
     "test:poc2": "jest --runInBand tests/poc2.model.test.js",
     "test:poc3": "jest --runInBand tests/poc3.export.test.js",
-    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3"
+    "test:poc4": "jest --runInBand tests/poc4.emulator.test.js",
+    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4"
   },
   "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "jszip": "^3.10.1",
     "next": "^14.2.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "server-only": "^0.0.1",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -22,6 +26,7 @@
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@firebase/rules-unit-testing": "^3.0.4",
+    "cross-env": "^7.0.3",
     "firebase": "^10.14.1",
     "firebase-tools": "^13.29.1",
     "jest": "^29.7.0",

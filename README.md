@@ -66,3 +66,26 @@ Local result: **5/5 Jest tests passed**. The native JSON bundle includes a
 SHA-256 manifest checksum; the secondary GEDCOM stub returns
 `loss-report.json` content for unmapped fields. Start the synthetic Next.js
 skeleton with `npm run dev`. No live Firebase project is used.
+
+## PoC 4 — local Auth, Firestore and Next.js integration
+
+Start the local Auth and Firestore emulators, including the emulator UI:
+
+```bash
+npm run emulators
+```
+
+Start Next.js with loopback-only emulator environment variables:
+
+```bash
+npm run dev
+```
+
+Run all test suites when Java is available:
+
+```bash
+npm test
+```
+
+Local PoC 4 mapper and access tests: **6/6 Jest tests passed**. The demo
+uses only `demo-roots-poc`, synthetic records, and loopback emulator hosts.
