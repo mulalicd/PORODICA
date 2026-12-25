@@ -69,6 +69,8 @@ export default function Home() {
   const [results, setResults] = useState<Array<Record<string, unknown>>>([]);
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
 
   useEffect(() => {
     return onAuthStateChanged(auth, (currentUser) => {
@@ -96,20 +98,29 @@ export default function Home() {
     }
   }
 
-  async function demoSignIn(asOwner: boolean): Promise<void> {
-    const adminEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL;
-    const adminPassword = process.env.NEXT_PUBLIC_ADMIN_PASSWORD;
-    if (asOwner && (!adminEmail || !adminPassword)) {
-      setMessage('Admin prijava zahtijeva postavljene environment varijable.');
+  async function signInAsAdmin(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!adminEmail || !adminPassword) {
+      setMessage('Unesite admin email i lozinku.');
       return;
     }
     try {
-      const credential = asOwner
-        ? await signInWithEmailAndPassword(auth, adminEmail!, adminPassword!)
-        : await signInAnonymously(auth);
-      const nextMode = asOwner ? 'owner' : 'unauthorized';
-      sessionStorage.setItem('roots_demo_mode', nextMode);
-      setMode(nextMode);
+      const credential = await signInWithEmailAndPassword(auth, adminEmail, adminPassword);
+      sessionStorage.setItem('roots_demo_mode', 'owner');
+      setMode('owner');
+      setUser(credential.user);
+      setAdminPassword('');
+      await refreshData(credential.user);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
+    }
+  }
+
+  async function demoSignInAsViewer(): Promise<void> {
+    try {
+      const credential = await signInAnonymously(auth);
+      sessionStorage.setItem('roots_demo_mode', 'unauthorized');
+      setMode('unauthorized');
       setUser(credential.user);
       await refreshData(credential.user);
     } catch (error) {
@@ -120,6 +131,7 @@ export default function Home() {
   async function signOutDemo(): Promise<void> {
     await signOut(auth);
     setUser(null);
+    setAdminPassword('');
     sessionStorage.removeItem('roots_demo_mode');
     setMode('unauthorized');
     setScope(emptyScope);
@@ -286,10 +298,33 @@ export default function Home() {
     <main style={{ fontFamily: 'sans-serif', maxWidth: '60rem', margin: '0 auto', padding: '1rem' }}>
       <h1>ROOTS synthetic family tree</h1>
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <button onClick={() => demoSignIn(true)}>Sign in as Owner</button>
-        <button onClick={() => demoSignIn(false)}>Sign in as Unauthorized Viewer</button>
+        <button onClick={demoSignInAsViewer}>Sign in as Unauthorized Viewer</button>
         <button onClick={signOutDemo} disabled={!user}>Sign out</button>
       </div>
+      <section aria-label="Admin sign in">
+        <h2>Admin sign in</h2>
+        <form onSubmit={signInAsAdmin} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <input
+            aria-label="Admin email"
+            type="email"
+            autoComplete="email"
+            placeholder="Admin email"
+            value={adminEmail}
+            onChange={(event) => setAdminEmail(event.target.value)}
+            required
+          />
+          <input
+            aria-label="Admin password"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Admin password"
+            value={adminPassword}
+            onChange={(event) => setAdminPassword(event.target.value)}
+            required
+          />
+          <button type="submit">Sign in as Owner</button>
+        </form>
+      </section>
       <p>{user ? `Signed in: ${user.uid} (${mode})` : 'Not signed in'}</p>
       {message && <p role="alert">{message}</p>}
 
