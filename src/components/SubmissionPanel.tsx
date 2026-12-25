@@ -118,7 +118,7 @@ export default function SubmissionPanel({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!currentUserUid) return;
+    if (!currentUserUid) { setSubmissions([]); return; }
     let active = true;
 
     async function loadSubmissions() {

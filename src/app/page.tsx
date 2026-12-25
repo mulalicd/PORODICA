@@ -447,8 +447,8 @@ export default function Home() {
           personId: String(p.personId ?? ''),
           displayName: String(p.displayName ?? p.name ?? p.personId ?? '')
         }))}
-        currentUserUid={process.env.SEED_OWNER_UID ?? 'HzY2ZI4d4oJlI2AHvUrmKnd8FV8b'}
-        isAdmin={true}
+        currentUserUid={user?.uid ?? ''}
+        isAdmin={mode === 'owner'}
       />
 
       <section>
