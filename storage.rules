@@ -1,0 +1,50 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function appUserPath() {
+      return /databases/(default)/documents/app_users/$(request.auth.uid);
+    }
+
+    function isActiveMember() {
+      return isSignedIn()
+        && firestore.exists(appUserPath())
+        && firestore.get(appUserPath()).data.status == 'active';
+    }
+
+    function isAdmin() {
+      return isActiveMember()
+        && firestore.get(appUserPath()).data.role == 'admin';
+    }
+
+    function isAllowedSubmissionType() {
+      return request.resource.contentType.matches('image/(jpeg|png|gif|webp)')
+        || request.resource.contentType == 'application/pdf'
+        || request.resource.contentType == 'text/plain'
+        || request.resource.contentType == 'application/msword'
+        || request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    }
+
+    function isWithinSizeLimit() {
+      return request.resource.size > 0
+        && request.resource.size <= 20 * 1024 * 1024;
+    }
+
+    match /submissions/{uid}/{fileName} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow create: if isActiveMember()
+        && request.auth.uid == uid
+        && isAllowedSubmissionType()
+        && isWithinSizeLimit();
+      allow update, delete: if isAdmin();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

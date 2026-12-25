@@ -23,6 +23,7 @@ export interface SubmissionRecord {
   category: 'photo' | 'document' | 'correction' | 'other';
   status: SubmissionStatus;
   createdAt: string;
+  submittedAt?: string;
   reviewedByUid?: string;
   reviewedAt?: string;
   reviewNote?: string;

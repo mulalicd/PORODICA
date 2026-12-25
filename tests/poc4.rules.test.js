@@ -38,7 +38,14 @@ function dbFor(uid) {
   return env.authenticatedContext(uid).firestore();
 }
 
+async function seedAppUser(uid, role = 'member', status = 'active') {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection('app_users').doc(uid).set({ uid, role, status });
+  });
+}
+
 async function seed() {
+  await seedAppUser('owner-1');
   const owner = dbFor('owner-1');
   await setDoc(doc(owner, 'persons', 'living-1'), {
     personId: 'living-1',
