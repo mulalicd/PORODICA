@@ -1,7 +1,7 @@
 import type { AtlasPerson, AtlasRelationship } from './atlasModel';
 
-export const ATLAS_NODE_WIDTH = 248;
-export const ATLAS_NODE_HEIGHT = 164;
+export const ATLAS_NODE_WIDTH = 280;
+export const ATLAS_NODE_HEIGHT = 190;
 
 export interface AtlasLayoutPosition {
   x: number;

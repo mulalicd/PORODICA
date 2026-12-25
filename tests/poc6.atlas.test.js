@@ -1,12 +1,15 @@
 const {
   filterAtlasPeople,
   getAtlasBranches,
+  getAtlasGenerations,
   getRelatedPersonIds,
+  getSpotlightRelation,
   mapAtlasPeople,
   mapAtlasRelationships,
   mediaForEvidence
 } = require('../src/components/atlas/atlasModel');
-const { fallbackAtlasLayout, layoutAtlasPeople } = require('../src/components/atlas/atlasLayout');
+const { ATLAS_NODE_WIDTH, fallbackAtlasLayout, layoutAtlasPeople } = require('../src/components/atlas/atlasLayout');
+const { getAtlasLayoutProfile, isAtlasDesktop } = require('../src/components/atlas/atlasResponsive');
 
 const people = mapAtlasPeople([
   {
@@ -102,8 +105,8 @@ test('classifies synthetic image and document evidence without changing records'
 test('provides deterministic fallback positions for synthetic nodes', () => {
   const layout = fallbackAtlasLayout(people);
   expect(layout.get('person-1')).toEqual({ x: 0, y: 0 });
-  expect(layout.get('person-2')).toEqual({ x: 296, y: 0 });
-  expect(layout.get('person-3')).toEqual({ x: 592, y: 0 });
+  expect(layout.get('person-2')).toEqual({ x: ATLAS_NODE_WIDTH + 48, y: 0 });
+  expect(layout.get('person-3')).toEqual({ x: (ATLAS_NODE_WIDTH + 48) * 2, y: 0 });
 });
 
 test('computes an ELK layout for synthetic family relationships', async () => {
@@ -112,4 +115,28 @@ test('computes an ELK layout for synthetic family relationships', async () => {
   expect(layout.get('person-1')).toBeDefined();
   expect(layout.get('person-2')).toBeDefined();
   expect(layout.get('person-3')).toBeDefined();
+});
+
+test('derives generation and spotlight relation colors from directed relationships', () => {
+  const generations = getAtlasGenerations(people, relationships);
+  expect(generations.get('person-1')).toBe(0);
+  expect(generations.get('person-2')).toBe(1);
+  expect(generations.get('person-3')).toBe(2);
+  expect(getSpotlightRelation('person-1', 'person-2', relationships)).toBe('parent');
+  expect(getSpotlightRelation('person-3', 'person-2', relationships)).toBe('child');
+  expect(getSpotlightRelation('person-1', 'person-1', relationships)).toBe('focus');
+});
+
+test('covers phone, tablet, laptop, desktop and wide layout breakpoints', () => {
+  expect([360, 768, 1280, 1920, 2560].map(getAtlasLayoutProfile)).toEqual([
+    'mobile',
+    'tablet',
+    'laptop',
+    'wide',
+    'wide'
+  ]);
+  expect(getAtlasLayoutProfile(1440)).toBe('desktop');
+  expect(isAtlasDesktop(1023)).toBe(false);
+  expect(isAtlasDesktop(1024)).toBe(true);
+  expect(isAtlasDesktop(2560)).toBe(true);
 });

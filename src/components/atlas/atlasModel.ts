@@ -12,6 +12,7 @@ export interface AtlasPerson {
   birthPlace: string;
   deathPlace: string;
   branchScope: string;
+  generation: number;
 }
 
 export interface AtlasRelationship {
@@ -86,7 +87,10 @@ export function mapAtlasPeople(records: AtlasRecord[]): AtlasPerson[] {
       death: atlasText(record.death) || atlasText(record.deathDate) || atlasText(record.died),
       birthPlace: atlasText(record.birthPlace) || atlasText(record.placeOfBirth),
       deathPlace: atlasText(record.deathPlace) || atlasText(record.placeOfDeath),
-      branchScope: atlasText(record.branchScope, 'default')
+      branchScope: atlasText(record.branchScope, 'default'),
+      generation: typeof record.generation === 'number' && Number.isFinite(record.generation)
+        ? Math.max(0, Math.floor(record.generation))
+        : 0
     };
   });
 }
@@ -219,6 +223,60 @@ export function getRelatedPersonIds(
     related.add(other);
   }
   return related;
+}
+
+export type AtlasSpotlightRelation = 'focus' | 'parent' | 'partner' | 'child' | 'related' | 'none';
+
+export function getAtlasGenerations(
+  people: AtlasPerson[],
+  relationships: AtlasRelationship[]
+): Map<string, number> {
+  const parentByChild = new Map<string, string>();
+  for (const relationship of relationships) {
+    if (relationship.kind === 'parent' && relationship.parentId && relationship.childId) {
+      parentByChild.set(relationship.childId, relationship.parentId);
+    }
+  }
+  const generations = new Map<string, number>();
+  function visit(personId: string, generation: number, trail: Set<string>): void {
+    if (trail.has(personId) || generations.has(personId)) return;
+    generations.set(personId, generation);
+    const nextTrail = new Set(trail);
+    nextTrail.add(personId);
+    for (const relationship of relationships) {
+      if (relationship.kind === 'parent' && relationship.parentId === personId && relationship.childId) {
+        visit(relationship.childId, generation + 1, nextTrail);
+      }
+    }
+  }
+  for (const person of people) {
+    if (!parentByChild.has(person.id)) visit(person.id, 0, new Set());
+  }
+  for (const person of people) visit(person.id, 0, new Set());
+  return generations;
+}
+
+export function getSpotlightRelation(
+  personId: string,
+  selectedPersonId: string | null,
+  relationships: AtlasRelationship[]
+): AtlasSpotlightRelation {
+  if (!selectedPersonId) return 'none';
+  if (personId === selectedPersonId) return 'focus';
+  let relation: AtlasSpotlightRelation = 'none';
+  for (const relationship of relationships) {
+    if (relationship.fromId !== personId && relationship.toId !== personId) continue;
+    if (relationship.fromId !== selectedPersonId && relationship.toId !== selectedPersonId) continue;
+    if (relationship.kind === 'partner') return 'partner';
+    if (relationship.kind === 'parent') {
+      if (relationship.parentId === selectedPersonId && relationship.childId === personId) return 'child';
+      if (relationship.childId === selectedPersonId && relationship.parentId === personId) return 'parent';
+      relation = 'related';
+    } else if (relation === 'none') {
+      relation = 'related';
+    }
+  }
+  return relation;
 }
 
 export function getAtlasBranches(

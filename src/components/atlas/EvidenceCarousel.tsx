@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import useEmblaCarousel from 'embla-carousel-react';
 import Autoplay from 'embla-carousel-autoplay';
 import Lightbox, {
@@ -10,6 +10,7 @@ import Lightbox, {
 } from 'yet-another-react-lightbox';
 import Zoom from 'yet-another-react-lightbox/plugins/zoom';
 import Rotate from 'yet-another-react-lightbox/plugins/rotate';
+import VerificationSeal from './VerificationSeal';
 import {
   evidenceDescription,
   evidenceKindLabel,
@@ -33,20 +34,42 @@ export default function EvidenceCarousel({
   autoPlay = false,
   label = 'Arhivski dokumenti'
 }: EvidenceCarouselProps) {
+  const count = items.length + records.length;
   const plugins = useMemo(
     () => (autoPlay ? [Autoplay({ delay: 3600, stopOnInteraction: false })] : []),
     [autoPlay]
   );
   const [emblaRef, emblaApi] = useEmblaCarousel(
-    { loop: items.length + records.length > 1, align: 'start' },
+    { loop: count > 1, align: 'start', dragFree: true },
     plugins
   );
+  const [selectedSlide, setSelectedSlide] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const count = items.length + records.length;
   const lightboxItems = items;
+
+  useEffect(() => {
+    if (!emblaApi) return;
+    const onSelect = () => setSelectedSlide(emblaApi.selectedScrollSnap());
+    emblaApi.on('select', onSelect);
+    onSelect();
+    return () => {
+      emblaApi.off('select', onSelect);
+    };
+  }, [emblaApi]);
 
   function mediaForSlide(slide: SlideImage): AtlasMediaItem | undefined {
     return lightboxItems.find((item) => item.src === slide.src);
+  }
+
+  function handleKeyboard(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      emblaApi?.scrollPrev();
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      emblaApi?.scrollNext();
+    }
   }
 
   return (
@@ -57,6 +80,8 @@ export default function EvidenceCarousel({
         role="region"
         aria-roledescription="carousel"
         aria-label={label}
+        tabIndex={0}
+        onKeyDown={handleKeyboard}
       >
         <div className="atlas-carousel-container">
           {items.map((item, index) => (
@@ -72,7 +97,7 @@ export default function EvidenceCarousel({
                   type="button"
                   className="atlas-media-button"
                   onClick={() => setLightboxIndex(index)}
-                  aria-label={`Otvori ${item.title}`}
+                  aria-label={`Otvori ${item.title} u Lightboxu`}
                 >
                   <img src={item.src} alt={item.title} className="atlas-media-image" />
                 </button>
@@ -93,6 +118,9 @@ export default function EvidenceCarousel({
                 <span className="atlas-mono">
                   {[item.date, item.location, item.sourceType].filter(Boolean).join(' · ')}
                 </span>
+                <button type="button" className="atlas-lightbox-open" onClick={() => setLightboxIndex(index)}>
+                  Otvori Lightbox
+                </button>
               </div>
             </div>
           ))}
@@ -124,7 +152,19 @@ export default function EvidenceCarousel({
       {count > 1 ? (
         <div className="atlas-carousel-controls">
           <button type="button" onClick={() => emblaApi?.scrollPrev()} aria-label="Prethodni prilog">←</button>
-          <span className="atlas-mono">{count} priloga</span>
+          <div className="atlas-carousel-dots" role="group" aria-label="Izbor priloga">
+            {Array.from({ length: count }, (_, index) => (
+              <button
+                type="button"
+                key={index}
+                className={selectedSlide === index ? 'atlas-carousel-dot atlas-carousel-dot-active' : 'atlas-carousel-dot'}
+                aria-label={`Idi na prilog ${index + 1}`}
+                aria-current={selectedSlide === index ? 'true' : undefined}
+                onClick={() => emblaApi?.scrollTo(index)}
+              />
+            ))}
+          </div>
+          <span className="atlas-mono">{selectedSlide + 1} / {count}</span>
           <button type="button" onClick={() => emblaApi?.scrollNext()} aria-label="Sljedeći prilog">→</button>
         </div>
       ) : null}
@@ -136,6 +176,7 @@ export default function EvidenceCarousel({
         plugins={[Zoom, Rotate]}
         zoom={{ maxZoomPixelRatio: 3 }}
         rotate={{ buttons: 'both' }}
+        carousel={{ finite: false, padding: 0 }}
         labels={{
           Previous: 'Prethodno',
           Next: 'Sljedeće',
@@ -158,17 +199,22 @@ export default function EvidenceCarousel({
             }
             return <ImageSlide {...props} slide={props.slide as SlideImage} />;
           },
-          slideFooter: ({ slide }) => {
+          slideContainer: ({ children, slide }) => {
             const item = mediaForSlide(slide as SlideImage);
-            if (!item) return null;
             return (
-              <aside className="atlas-lightbox-meta" aria-label="Metapodaci dokumenta">
-                <strong>{item.title}</strong>
-                <span className="atlas-mono">{item.date || 'Datum nije zapisan'}</span>
-                <span>{item.location || 'Lokacija nije zapisana'}</span>
-                <span>{item.sourceType}</span>
-                <span className="atlas-verification-note">Acta non verba · izvor se provjerava</span>
-              </aside>
+              <div className="atlas-lightbox-stage">
+                <div className="atlas-lightbox-image">{children}</div>
+                {item ? (
+                  <aside className="atlas-lightbox-meta" aria-label="Metapodaci dokumenta">
+                    <VerificationSeal compact />
+                    <strong>{item.title}</strong>
+                    <span className="atlas-mono">{item.date || 'Datum nije zapisan'}</span>
+                    <span>{item.location || 'Lokacija nije zapisana'}</span>
+                    <span>{item.sourceType}</span>
+                    <span className="atlas-verification-note">Izvor se provjerava · Acta non verba</span>
+                  </aside>
+                ) : null}
+              </div>
             );
           }
         }}

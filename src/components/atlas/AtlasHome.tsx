@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import type { User } from 'firebase/auth';
 import type { CanonicalScope } from '../../export/bundle';
 import EvidenceCarousel from './EvidenceCarousel';
+import VerificationSeal from './VerificationSeal';
 import FamilyAtlas, {
   type AtlasFocusRequest,
   type AtlasTheme
@@ -43,6 +44,15 @@ export interface AtlasHomeProps {
   onAddEvidence: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   onSearch: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   onDownloadExport: (kind: 'bundle' | 'gedcom') => void | Promise<void>;
+}
+
+function personInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toLocaleUpperCase('bs'))
+    .join('');
 }
 
 export default function AtlasHome({
@@ -174,24 +184,36 @@ export default function AtlasHome({
 
       <main className="atlas-bento">
         <section className="atlas-card atlas-hero atlas-span-7">
-          <span className="atlas-eyebrow">Porodični arhiv · Est. in memory</span>
-          <h1>{oldestPerson ? oldestPerson.name : 'Priče koje ostaju'}</h1>
-          <p className="atlas-hero-lead">
-            {oldestPerson
-              ? `${oldestPerson.birth || 'Nepoznat datum'} · ${oldestPerson.birthPlace || 'Nepoznata lokacija'}`
-              : 'Mjesto za najstarijeg pretka, dok se arhiv postepeno popunjava.'}
-          </p>
-          <p className="atlas-hero-copy">
-            Miran, arhivski pogled na porodične veze, dokumente i izvore. Svaki zapis zadržava svoju provenijenciju.
-          </p>
-          <button
-            type="button"
-            className="atlas-button atlas-button-primary atlas-hero-cta"
-            disabled={atlasBranches.length === 0}
-            onClick={() => requestTree(atlasBranches[0] ? { branchId: atlasBranches[0].id } : {})}
-          >
-            Uđi u stablo →
-          </button>
+          <div className="atlas-hero-grid">
+            <div className="atlas-hero-copy-block">
+              <span className="atlas-eyebrow">Porodični arhiv · Digitalni muzej</span>
+              <h1>{oldestPerson ? oldestPerson.name : 'Priče koje ostaju'}</h1>
+              <p className="atlas-hero-lead">
+                {oldestPerson
+                  ? `${oldestPerson.birth || 'Nepoznat datum'} · ${oldestPerson.birthPlace || 'Nepoznata lokacija'}`
+                  : 'Mjesto za najstarijeg pretka, dok se arhiv postepeno popunjava.'}
+              </p>
+              <p className="atlas-hero-copy">
+                {oldestPerson && (oldestPerson.record.description || oldestPerson.record.biography)
+                  ? String(oldestPerson.record.description ?? oldestPerson.record.biography)
+                  : 'Miran, arhivski pogled na porodične veze, dokumente i izvore. Svaki zapis zadržava svoju provenijenciju.'}
+              </p>
+              <button
+                type="button"
+                className="atlas-button atlas-button-primary atlas-hero-cta"
+                disabled={atlasBranches.length === 0}
+                onClick={() => requestTree(atlasBranches[0] ? { branchId: atlasBranches[0].id } : {})}
+              >
+                Otvori Atlas →
+              </button>
+            </div>
+            <div className="atlas-hero-portrait-wrap" aria-label="Monogram najstarijeg pretka">
+              <div className="atlas-hero-portrait" aria-hidden="true">
+                {oldestPerson ? personInitials(oldestPerson.name) : 'R'}
+              </div>
+              <span className="atlas-mono">Najstariji zapis · Porodica Mulalić</span>
+            </div>
+          </div>
         </section>
 
         <section className="atlas-card atlas-quick-search atlas-span-5">
@@ -257,7 +279,7 @@ export default function AtlasHome({
 
         <section className="atlas-card atlas-metadata atlas-span-4">
           <span className="atlas-eyebrow">Arhivski metapodaci</span>
-          <h2>Canon / scope</h2>
+          <h2>Kanonski opseg</h2>
           <dl className="atlas-metadata-list">
             <div><dt>persons</dt><dd className="atlas-mono">{scope.persons.length}</dd></div>
             <div><dt>relationships</dt><dd className="atlas-mono">{scope.relationships.length}</dd></div>
@@ -352,7 +374,7 @@ export default function AtlasHome({
                   <article className="atlas-evidence-row" key={String(item.evidenceId ?? index)}>
                     <div className="atlas-badge-row">
                       <span className={`atlas-badge ${item.kind === 'unconfirmed_claim' ? 'atlas-badge-warning' : 'atlas-badge-neutral'}`}>{evidenceKindLabel(item)}</span>
-                      <span className="atlas-verification-note">Acta non verba</span>
+                      <VerificationSeal compact />
                     </div>
                     <strong>{evidenceTitle(item)}</strong>
                     <p>{evidenceDescription(item)}</p>

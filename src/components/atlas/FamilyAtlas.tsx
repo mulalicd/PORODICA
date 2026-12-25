@@ -14,14 +14,15 @@ import ReactFlow, {
 } from 'reactflow';
 import PersonInspector from './PersonInspector';
 import {
-  evidenceForPerson,
   getAtlasBranches,
-  getRelatedPersonIds,
+  getAtlasGenerations,
+  getSpotlightRelation,
   mapAtlasPeople,
   mapAtlasRelationships,
   type AtlasPerson,
   type AtlasRecord,
-  type AtlasRelationship
+  type AtlasRelationship,
+  type AtlasSpotlightRelation
 } from './atlasModel';
 import {
   ATLAS_NODE_HEIGHT,
@@ -30,6 +31,7 @@ import {
   layoutAtlasPeople,
   type AtlasLayoutPosition
 } from './atlasLayout';
+import { getAtlasLayoutProfile, isAtlasDesktop } from './atlasResponsive';
 import { exportAtlasPdf, exportAtlasPng } from './exportAtlas';
 
 export type AtlasTheme = 'dark' | 'light';
@@ -53,6 +55,8 @@ export interface FamilyAtlasProps {
 interface AtlasNodeData {
   person: AtlasPerson;
   evidenceCount: number;
+  generation: number;
+  relation: AtlasSpotlightRelation;
   active: boolean;
   dimmed: boolean;
 }
@@ -64,38 +68,69 @@ interface AtlasEdgeData {
 
 const nodeTypes = { person: PersonNode };
 
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toLocaleUpperCase('bs'))
+    .join('');
+}
+
 function PersonNode({ data }: NodeProps<AtlasNodeData>) {
-  const { person, evidenceCount, active, dimmed } = data;
+  const { person, evidenceCount, generation, relation, active, dimmed } = data;
   return (
     <div
-      className={`atlas-person-node${person.placeholder ? ' atlas-person-placeholder' : ''}${active ? ' atlas-person-active' : ''}`}
-      style={{ opacity: dimmed ? 0.16 : 1 }}
+      className={`atlas-person-node atlas-generation-${generation % 4} atlas-relation-${relation}${person.placeholder ? ' atlas-person-placeholder' : ''}${active ? ' atlas-person-active' : ''}${dimmed ? ' atlas-node-dimmed' : ''}`}
       data-person-id={person.id}
     >
       <Handle type="target" position={Position.Top} className="atlas-handle" />
-      <div className="atlas-node-kicker">
-        <span>{person.placeholder ? 'NEPOZNATI PRETK' : person.living ? 'Živa osoba' : 'Arhivski zapis'}</span>
-        <span className="atlas-mono">{person.birth || '—'}</span>
-      </div>
-      <strong className="atlas-node-name">{person.name}</strong>
-      <div className="atlas-node-meta">
-        <span className="atlas-mono">{[person.birth, person.death].filter(Boolean).join(' – ') || person.id}</span>
-        <span>{evidenceCount} dokaza</span>
-      </div>
-      <div className="atlas-node-badges">
-        <span className="atlas-badge atlas-badge-private">OD-01</span>
-        {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09</span> : null}
+      <div className="atlas-node-content">
+        <div className="atlas-node-portrait" aria-hidden="true">{initials(person.name)}</div>
+        <div className="atlas-node-copy">
+          <div className="atlas-node-kicker">
+            <span>Generacija {generation + 1}</span>
+            <span className="atlas-mono">{person.birth || '—'}</span>
+          </div>
+          <strong className="atlas-node-name">{person.name}</strong>
+          <div className="atlas-node-meta">
+            <span className="atlas-mono">{[person.birth, person.death].filter(Boolean).join(' – ') || person.id}</span>
+            <span>{evidenceCount} dokaza</span>
+          </div>
+          <div className="atlas-node-badges">
+            <span className="atlas-badge atlas-badge-private">OD-01</span>
+            {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09</span> : null}
+          </div>
+        </div>
       </div>
       <Handle type="source" position={Position.Bottom} className="atlas-handle" />
     </div>
   );
 }
 
-function edgeColor(kind: AtlasRelationship['kind'], relative: 'parent' | 'partner' | 'child' | 'related'): string {
-  if (relative === 'partner' || kind === 'partner') return '#C2A16A';
-  if (relative === 'parent') return '#8F6F47';
-  if (relative === 'child') return '#6F8F7B';
-  return '#8B8B83';
+function edgeRelation(
+  relationship: AtlasRelationship,
+  selectedPersonId: string | null
+): 'parent' | 'partner' | 'child' | 'related' {
+  if (relationship.kind === 'partner') return 'partner';
+  if (relationship.kind === 'parent' && selectedPersonId) {
+    if (relationship.parentId === selectedPersonId) return 'child';
+    if (relationship.childId === selectedPersonId) return 'parent';
+  }
+  return 'related';
+}
+
+function edgeColor(
+  relationship: AtlasRelationship,
+  relative: 'parent' | 'partner' | 'child' | 'related',
+  highlighted: boolean,
+  theme: AtlasTheme
+): string {
+  if (highlighted && relative === 'parent') return '#3B82F6';
+  if (highlighted && relative === 'child') return '#10B981';
+  if (relationship.kind === 'partner') return theme === 'dark' ? '#C2A16A' : '#315A46';
+  if (relationship.kind === 'parent') return '#8F6F47';
+  return theme === 'dark' ? '#8B8B83' : '#5C5852';
 }
 
 export default function FamilyAtlas({
@@ -109,16 +144,35 @@ export default function FamilyAtlas({
   const people = useMemo(() => mapAtlasPeople(persons), [persons]);
   const relationships = useMemo(() => mapAtlasRelationships(relationshipRecords), [relationshipRecords]);
   const branches = useMemo(() => getAtlasBranches(people, relationships), [people, relationships]);
+  const generations = useMemo(() => getAtlasGenerations(people, relationships), [people, relationships]);
   const [positions, setPositions] = useState<Map<string, AtlasLayoutPosition>>(new Map());
   const [layoutError, setLayoutError] = useState('');
   const [mode, setMode] = useState<AtlasMode>('overview');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [inspectorClosing, setInspectorClosing] = useState(false);
   const [instance, setInstance] = useState<ReactFlowInstance<AtlasNodeData, AtlasEdgeData> | null>(null);
   const [exportScale, setExportScale] = useState(2);
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
+  const [viewportWidth, setViewportWidth] = useState(1280);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const layoutProfile = getAtlasLayoutProfile(viewportWidth);
+  const showMinimap = isAtlasDesktop(viewportWidth);
+
+  useEffect(() => {
+    const updateWidth = () => setViewportWidth(window.innerWidth);
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -145,10 +199,6 @@ export default function FamilyAtlas({
 
   const selectedPerson = people.find((person) => person.id === selectedPersonId) ?? null;
   const selectedBranch = branches.find((branch) => branch.id === selectedBranchId) ?? null;
-  const relatedIds = useMemo(
-    () => (selectedPersonId ? getRelatedPersonIds(selectedPersonId, relationships) : null),
-    [selectedPersonId, relationships]
-  );
   const visiblePeople = useMemo(() => {
     if (mode === 'branch' && selectedBranch) {
       const ids = new Set(selectedBranch.personIds);
@@ -158,21 +208,21 @@ export default function FamilyAtlas({
   }, [people, mode, selectedBranch]);
 
   const nodes = useMemo<Node<AtlasNodeData>[]>(() => {
-    const visibleIds = new Set(visiblePeople.map((person) => person.id));
     return visiblePeople.map((person, index) => {
       const position = positions.get(person.id) ?? {
         x: (index % 4) * (ATLAS_NODE_WIDTH + 48),
         y: Math.floor(index / 4) * (ATLAS_NODE_HEIGHT + 56)
       };
       const active = person.id === selectedPersonId;
-      const dimmed = mode === 'spotlight' && relatedIds !== null && !relatedIds.has(person.id);
+      const relation = mode === 'spotlight' && selectedPersonId
+        ? getSpotlightRelation(person.id, selectedPersonId, relationships)
+        : 'none';
+      const dimmed = mode === 'spotlight' && relation !== 'focus' && relation !== 'parent' && relation !== 'partner' && relation !== 'child';
       const linkedEvidence = evidence.filter(
         (item) =>
           item.subjectPersonId === person.id ||
           relationships.some(
             (relationship) =>
-              visibleIds.has(relationship.fromId) &&
-              visibleIds.has(relationship.toId) &&
               (relationship.fromId === person.id || relationship.toId === person.id) &&
               item.subjectRelationshipId === relationship.id
           )
@@ -184,6 +234,8 @@ export default function FamilyAtlas({
         data: {
           person,
           evidenceCount: linkedEvidence.length,
+          generation: generations.get(person.id) ?? person.generation,
+          relation,
           active,
           dimmed
         },
@@ -194,30 +246,28 @@ export default function FamilyAtlas({
         deletable: false,
         selected: active,
         ariaLabel: person.name,
-        style: { opacity: dimmed ? 0.16 : 1, width: ATLAS_NODE_WIDTH }
+        style: {
+          opacity: dimmed ? 0.14 : 1,
+          transition: 'opacity 280ms ease',
+          width: ATLAS_NODE_WIDTH
+        }
       };
     });
-  }, [evidence, mode, positions, relationships, selectedPersonId, visiblePeople, relatedIds]);
+  }, [evidence, generations, mode, positions, relationships, selectedPersonId, visiblePeople]);
 
   const edges = useMemo<Edge<AtlasEdgeData>[]>(() => {
     const visibleIds = new Set(visiblePeople.map((person) => person.id));
     return relationships
       .filter((relationship) => visibleIds.has(relationship.fromId) && visibleIds.has(relationship.toId))
       .map((relationship) => {
+        const relative = edgeRelation(relationship, selectedPersonId);
         const directlyConnected =
           mode === 'spotlight' &&
           selectedPersonId !== null &&
-          (relationship.fromId === selectedPersonId || relationship.toId === selectedPersonId);
+          (relationship.fromId === selectedPersonId || relationship.toId === selectedPersonId) &&
+          (relative === 'parent' || relative === 'partner' || relative === 'child');
         const dimmed = mode === 'spotlight' && !directlyConnected;
-        const relative =
-          relationship.kind === 'parent' && selectedPersonId
-            ? relationship.parentId === selectedPersonId
-              ? 'child'
-              : relationship.childId === selectedPersonId
-                ? 'parent'
-                : 'related'
-            : relationship.kind;
-        const color = edgeColor(relationship.kind, relative);
+        const color = edgeColor(relationship, relative, directlyConnected, theme);
         return {
           id: relationship.id,
           source: relationship.fromId,
@@ -229,18 +279,29 @@ export default function FamilyAtlas({
           style: {
             stroke: color,
             strokeWidth: directlyConnected && relationship.kind === 'partner' ? 3 : directlyConnected ? 2.5 : 1.5,
-            opacity: dimmed ? 0.16 : 0.82
+            opacity: dimmed ? 0.14 : 0.82,
+            filter: dimmed ? 'grayscale(0.7)' : 'none',
+            transition: 'opacity 280ms ease'
           },
-          className: `atlas-edge atlas-edge-${relative}`,
+          className: `atlas-edge atlas-edge-${relative}${dimmed ? ' atlas-edge-dimmed' : ''}`,
           markerEnd:
             relationship.kind === 'partner'
               ? undefined
               : { type: MarkerType.ArrowClosed, color, width: 18, height: 18 }
         };
       });
-  }, [mode, relationships, selectedPersonId, visiblePeople]);
+  }, [mode, relationships, selectedPersonId, theme, visiblePeople]);
+
+  function clearCloseTimer(): void {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }
 
   function focusPerson(personId: string): void {
+    clearCloseTimer();
+    setInspectorClosing(false);
     setSelectedPersonId(personId);
     setMode('spotlight');
     if (instance) {
@@ -248,7 +309,19 @@ export default function FamilyAtlas({
     }
   }
 
+  function closeInspector(): void {
+    if (!selectedPersonId || inspectorClosing) return;
+    setInspectorClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      setSelectedPersonId(null);
+      setInspectorClosing(false);
+      closeTimerRef.current = null;
+    }, 220);
+  }
+
   function focusBranch(branchId: string): void {
+    clearCloseTimer();
+    setInspectorClosing(false);
     setSelectedBranchId(branchId);
     setSelectedPersonId(null);
     setMode('branch');
@@ -265,6 +338,22 @@ export default function FamilyAtlas({
       focusBranch(focusRequest.branchId);
     }
   }, [focusRequest, people, branches]);
+
+  function changeMode(nextMode: AtlasMode): void {
+    clearCloseTimer();
+    setInspectorClosing(false);
+    setMode(nextMode);
+    if (nextMode !== 'spotlight') setSelectedPersonId(null);
+    if (nextMode === 'branch' && !selectedBranchId && branches[0]) {
+      setSelectedBranchId(branches[0].id);
+    }
+    if (nextMode === 'spotlight' && selectedPersonId) {
+      focusPerson(selectedPersonId);
+    }
+    if (nextMode === 'overview' || nextMode === 'branch') {
+      window.setTimeout(() => instance?.fitView({ padding: 0.12, duration: 280 }), 80);
+    }
+  }
 
   async function runExport(kind: 'png' | 'pdf'): Promise<void> {
     const flowElement = canvasRef.current?.querySelector<HTMLElement>('.react-flow');
@@ -290,16 +379,16 @@ export default function FamilyAtlas({
   }
 
   return (
-    <section className="atlas-tree-section" aria-label="Interaktivni porodični atlas">
+    <section className="atlas-tree-section" aria-label="Interaktivni porodični atlas" data-layout={layoutProfile}>
       <div className="atlas-tree-heading">
         <div>
           <span className="atlas-eyebrow">Digitalni porodični atlas</span>
           <h2>Stablo sjećanja</h2>
         </div>
-        <span className="atlas-mono">{visiblePeople.length} osoba · {edges.length} veza</span>
+        <span className="atlas-mono">{visiblePeople.length} osoba · {edges.length} veza · {mode}</span>
       </div>
       {layoutError ? <p className="atlas-layout-note" role="status">{layoutError}</p> : null}
-      <div className="atlas-tree-layout">
+      <div className={`atlas-tree-layout${selectedPerson ? ' atlas-tree-layout-inspector-open' : ''}`}>
         <div className="atlas-tree-canvas" ref={canvasRef}>
           {people.length === 0 ? (
             <div className="atlas-empty atlas-tree-empty">
@@ -325,14 +414,16 @@ export default function FamilyAtlas({
               className="atlas-react-flow"
             >
               <Background gap={28} size={1} color={theme === 'dark' ? '#2C2C2C' : '#D8D5CC'} />
-              <MiniMap
-                className="atlas-minimap"
-                nodeColor={(node) => {
-                  const person = (node.data as AtlasNodeData | undefined)?.person;
-                  return person?.placeholder ? '#8F6F47' : person?.private ? '#C2A16A' : '#6F8F7B';
-                }}
-                maskColor={theme === 'dark' ? 'rgba(18,18,18,0.72)' : 'rgba(243,244,240,0.72)'}
-              />
+              {showMinimap ? (
+                <MiniMap
+                  className="atlas-minimap"
+                  nodeColor={(node) => {
+                    const person = (node.data as AtlasNodeData | undefined)?.person;
+                    return person?.placeholder ? '#8F6F47' : person?.private ? '#C2A16A' : '#6F8F7B';
+                  }}
+                  maskColor={theme === 'dark' ? 'rgba(18,18,18,0.72)' : 'rgba(243,244,240,0.72)'}
+                />
+              ) : null}
             </ReactFlow>
           )}
           <div className="atlas-toolbar" aria-label="Kontrole atlasa">
@@ -345,12 +436,7 @@ export default function FamilyAtlas({
               <select
                 aria-label="Režim prikaza"
                 value={mode}
-                onChange={(event) => {
-                  const nextMode = event.target.value as AtlasMode;
-                  setMode(nextMode);
-                  if (nextMode !== 'spotlight') setSelectedPersonId(null);
-                  if (nextMode === 'branch' && !selectedBranchId && branches[0]) setSelectedBranchId(branches[0].id);
-                }}
+                onChange={(event) => changeMode(event.target.value as AtlasMode)}
               >
                 <option value="overview">Overview</option>
                 <option value="branch">Branch</option>
@@ -368,15 +454,15 @@ export default function FamilyAtlas({
             </div>
             <div className="atlas-toolbar-group">
               <button type="button" onClick={onToggleTheme} aria-label="Promijeni temu">
-                {theme === 'dark' ? 'Svijetla' : 'Tamna'}
+                {theme === 'dark' ? 'Light' : 'Dark'}
               </button>
               <select aria-label="Rezolucija PNG" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))}>
                 <option value={2}>2×</option>
-                <option value={3}>3×</option>
                 <option value={4}>4×</option>
               </select>
-              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('png')}>PNG</button>
-              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('pdf')}>PDF</button>
+              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('png')}>Export PNG ({exportScale}×)</button>
+              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('pdf')}>Export PDF</button>
+              <button type="button" onClick={() => window.print()}>Print</button>
             </div>
           </div>
           {exportMessage ? <p className="atlas-export-message" role="status">{exportMessage}</p> : null}
@@ -387,8 +473,9 @@ export default function FamilyAtlas({
             people={people}
             relationships={relationships}
             evidence={evidence}
+            closing={inspectorClosing}
             onSelectPerson={focusPerson}
-            onClose={() => setSelectedPersonId(null)}
+            onClose={closeInspector}
           />
         ) : null}
       </div>

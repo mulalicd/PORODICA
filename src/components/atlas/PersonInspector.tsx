@@ -1,10 +1,12 @@
 'use client';
 
 import EvidenceCarousel from './EvidenceCarousel';
+import VerificationSeal from './VerificationSeal';
 import {
   evidenceDescription,
   evidenceKindLabel,
   evidenceTitle,
+  mediaForEvidence,
   mediaForPerson,
   type AtlasPerson,
   type AtlasRecord,
@@ -16,6 +18,7 @@ export interface PersonInspectorProps {
   people: AtlasPerson[];
   relationships: AtlasRelationship[];
   evidence: AtlasRecord[];
+  closing: boolean;
   onSelectPerson: (personId: string) => void;
   onClose: () => void;
 }
@@ -34,6 +37,7 @@ export default function PersonInspector({
   people,
   relationships,
   evidence,
+  closing,
   onSelectPerson,
   onClose
 }: PersonInspectorProps) {
@@ -65,6 +69,7 @@ export default function PersonInspector({
       (typeof item.subjectRelationshipId === 'string' && relationshipIds.has(item.subjectRelationshipId))
   );
   const media = mediaForPerson(evidence, person.id);
+  const mediaRecords = personEvidence.filter((item) => mediaForEvidence([item]).length === 0);
   const timeline = [
     person.birth ? { date: person.birth, label: `Rođena/rođen${person.birthPlace ? ` · ${person.birthPlace}` : ''}` } : null,
     person.death ? { date: person.death, label: `Preminula/preminuo${person.deathPlace ? ` · ${person.deathPlace}` : ''}` } : null,
@@ -107,12 +112,12 @@ export default function PersonInspector({
   }
 
   return (
-    <aside className="atlas-inspector" aria-label={`Inspector: ${person.name}`}>
+    <aside className={`atlas-inspector${closing ? ' atlas-inspector-closing' : ''}`} aria-label={`Inspector: ${person.name}`}>
       <div className="atlas-inspector-topline">
-        <span className="atlas-eyebrow">Person inspector</span>
+        <span className="atlas-eyebrow">Inspektor osobe</span>
         <button type="button" className="atlas-icon-button" onClick={onClose} aria-label="Zatvori inspector">×</button>
       </div>
-      <section className="atlas-inspector-profile">
+      <section className="atlas-inspector-card atlas-inspector-profile">
         <div className="atlas-portrait" aria-hidden="true">{initials(person.name)}</div>
         <div>
           <h2>{person.name}</h2>
@@ -124,20 +129,20 @@ export default function PersonInspector({
             {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09 · Unresolved</span> : null}
           </div>
         </div>
+        {person.record.description || person.record.biography ? (
+          <p className="atlas-inspector-description">
+            {String(person.record.description ?? person.record.biography)}
+          </p>
+        ) : null}
       </section>
-      {person.record.description || person.record.biography ? (
-        <p className="atlas-inspector-description">
-          {String(person.record.description ?? person.record.biography)}
-        </p>
-      ) : null}
-      <section className="atlas-inspector-section">
+      <section className="atlas-inspector-card atlas-inspector-section">
         <h3>Porodične veze</h3>
         {relationshipChips('Roditelji', parents)}
         {relationshipChips('Partneri', partners)}
         {relationshipChips('Djeca', children)}
         {linked.length === 0 ? <p className="atlas-muted">Nema evidentiranih veza.</p> : null}
       </section>
-      <section className="atlas-inspector-section">
+      <section className="atlas-inspector-card atlas-inspector-section">
         <h3>Životna linija</h3>
         {timeline.length === 0 ? (
           <p className="atlas-muted">Datumi još nisu upisani.</p>
@@ -152,11 +157,11 @@ export default function PersonInspector({
           </ol>
         )}
       </section>
-      <section className="atlas-inspector-section">
+      <section className="atlas-inspector-card atlas-inspector-section">
         <h3>Foto i dokumentarni dokazi</h3>
-        <EvidenceCarousel items={media} records={personEvidence} label={`Dokumenti: ${person.name}`} />
+        <EvidenceCarousel items={media} records={mediaRecords} label={`Dokumenti: ${person.name}`} />
       </section>
-      <section className="atlas-inspector-section">
+      <section className="atlas-inspector-card atlas-inspector-section">
         <h3>Izvor i verifikacija</h3>
         <div className="atlas-evidence-list">
           {linkedEvidence.length === 0 ? (
@@ -168,7 +173,7 @@ export default function PersonInspector({
                   <span className={`atlas-badge ${item.kind === 'unconfirmed_claim' ? 'atlas-badge-warning' : 'atlas-badge-neutral'}`}>
                     {evidenceKindLabel(item)}
                   </span>
-                  <span className="atlas-verification-note">Acta non verba</span>
+                  <VerificationSeal compact />
                 </div>
                 <strong>{evidenceTitle(item)}</strong>
                 <p>{evidenceDescription(item)}</p>
