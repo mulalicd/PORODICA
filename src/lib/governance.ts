@@ -1,4 +1,4 @@
-﻿export type AppUserRole = 'admin' | 'member';
+export type AppUserRole = 'admin' | 'member';
 export type AppUserStatus = 'active' | 'revoked';
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 
@@ -16,6 +16,7 @@ export interface SubmissionRecord {
   submissionId: string;
   submittedByUid: string;
   targetPersonId: string;
+  proposedPersonName?: string;
   description: string;
   fileName: string;
   fileRef?: string;
@@ -29,11 +30,15 @@ export interface SubmissionRecord {
 
 export function validateSubmissionInput(input: {
   targetPersonId?: string;
+  proposedPersonName?: string;
   description?: string;
   fileName?: string;
 }): string | null {
   if (!input.targetPersonId || input.targetPersonId.trim().length === 0) {
-    return 'Morate navesti na koju se osobu odnosi prijedlog (targetPersonId).';
+    return 'Morate odabrati na koga se odnosi prijedlog (osobu, cijelu porodicu ili novog člana).';
+  }
+  if (input.targetPersonId === 'NEW_PERSON' && (!input.proposedPersonName || input.proposedPersonName.trim().length < 2)) {
+    return 'Unesite ime i prezime (ili opis) predloženog novog člana porodice.';
   }
   if (!input.description || input.description.trim().length < 5) {
     return 'Opis mora sadržavati najmanje 5 znakova (na koga se odnosi slika/dokument).';

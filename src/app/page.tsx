@@ -1,4 +1,5 @@
 'use client';
+import SubmissionPanel from '../components/SubmissionPanel';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -433,6 +434,14 @@ export default function Home() {
         persons={scope.persons}
         relationships={scope.relationships}
         evidence={scope.evidence}
+      />
+      <SubmissionPanel
+        persons={scope.persons.map((p) => ({
+          personId: String(p.personId ?? ''),
+          displayName: String(p.displayName ?? p.name ?? p.personId ?? '')
+        }))}
+        currentUserUid={process.env.SEED_OWNER_UID ?? 'HzY2ZI4d4oJlI2AHvUrmKnd8FV8b'}
+        isAdmin={true}
       />
 
       <section>
