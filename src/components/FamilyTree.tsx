@@ -1,6 +1,9 @@
-import type { CSSProperties } from 'react';
+'use client';
+
+import { useMemo, useState, type CSSProperties } from 'react';
 
 type TreeRecord = Record<string, unknown>;
+type EvidenceFilter = 'all' | 'sourced' | 'unconfirmed';
 
 export interface FamilyTreeProps {
   persons: TreeRecord[];
@@ -11,6 +14,52 @@ export interface FamilyTreeProps {
 const sectionGridStyle: CSSProperties = {
   display: 'grid',
   gap: '1.5rem'
+};
+
+const controlsStyle: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.75rem',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  padding: '0.75rem',
+  border: '1px solid #cbd5e1',
+  borderRadius: '0.5rem',
+  background: '#f8fafc'
+};
+
+const searchInputStyle: CSSProperties = {
+  flex: '1 1 240px',
+  minWidth: '200px',
+  padding: '0.45rem 0.65rem',
+  border: '1px solid #94a3b8',
+  borderRadius: '0.375rem',
+  fontSize: '0.9rem',
+  background: '#ffffff'
+};
+
+const filterGroupStyle: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.4rem'
+};
+
+const filterButtonBase: CSSProperties = {
+  padding: '0.4rem 0.7rem',
+  borderRadius: '999px',
+  border: '1px solid #cbd5e1',
+  background: '#ffffff',
+  color: '#334155',
+  fontSize: '0.8rem',
+  fontWeight: 500,
+  cursor: 'pointer'
+};
+
+const filterButtonActive: CSSProperties = {
+  ...filterButtonBase,
+  background: '#0f172a',
+  borderColor: '#0f172a',
+  color: '#ffffff'
 };
 
 const generationGroupStyle: CSSProperties = {
@@ -107,6 +156,10 @@ function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value.length > 0 ? value : fallback;
 }
 
+function normalizeText(value: string): string {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -166,6 +219,24 @@ function evidenceForRelationship(
     (record) =>
       text(record.subjectRelationshipId) === id ||
       text(record.relationshipId) === id
+  );
+}
+
+function hasSourcedEvidence(records: TreeRecord[]): boolean {
+  return records.some(
+    (record) =>
+      record.kind === 'primary_source' ||
+      record.kind === 'record' ||
+      record.evidenceType === 'primary_source' ||
+      record.evidenceType === 'record'
+  );
+}
+
+function hasUnconfirmedEvidence(records: TreeRecord[]): boolean {
+  return records.some(
+    (record) =>
+      record.kind === 'unconfirmed_claim' ||
+      record.evidenceType === 'unconfirmed_claim'
   );
 }
 
@@ -264,21 +335,105 @@ export default function FamilyTree({
   relationships,
   evidence
 }: FamilyTreeProps) {
-  const names = new Map(
-    persons.map((person) => [personId(person), personName(person)])
+  const [query, setQuery] = useState('');
+  const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
+
+  const names = useMemo(
+    () => new Map(persons.map((person) => [personId(person), personName(person)])),
+    [persons]
   );
-  const generations = computeGenerations(persons, relationships);
+
+  const normalizedQuery = normalizeText(query.trim());
+
+  const allGenerations = useMemo(
+    () => computeGenerations(persons, relationships),
+    [persons, relationships]
+  );
+
+  const filteredGenerations = useMemo(() => {
+    return allGenerations
+      .map(({ level, members }) => ({
+        level,
+        members: members.filter((person) => {
+          const id = personId(person);
+          const name = personName(person);
+          const matchesQuery =
+            normalizedQuery.length === 0 ||
+            normalizeText(name).includes(normalizedQuery) ||
+            normalizeText(id).includes(normalizedQuery);
+
+          if (!matchesQuery) {
+            return false;
+          }
+
+          if (evidenceFilter === 'all') {
+            return true;
+          }
+
+          const linked = evidenceForPerson(evidence, id);
+          if (evidenceFilter === 'sourced') {
+            return hasSourcedEvidence(linked);
+          }
+          return hasUnconfirmedEvidence(linked);
+        })
+      }))
+      .filter((group) => group.members.length > 0);
+  }, [allGenerations, evidence, evidenceFilter, normalizedQuery]);
+
+  const visibleCount = filteredGenerations.reduce(
+    (sum, group) => sum + group.members.length,
+    0
+  );
 
   return (
     <section aria-label="Synthetic family tree">
       <h2>Family tree</h2>
       <div style={sectionGridStyle}>
+        <div style={controlsStyle}>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search by name or person ID..."
+            aria-label="Search persons"
+            style={searchInputStyle}
+          />
+          <div style={filterGroupStyle} role="group" aria-label="Evidence filter">
+            <button
+              type="button"
+              onClick={() => setEvidenceFilter('all')}
+              style={evidenceFilter === 'all' ? filterButtonActive : filterButtonBase}
+            >
+              All ({persons.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setEvidenceFilter('sourced')}
+              style={evidenceFilter === 'sourced' ? filterButtonActive : filterButtonBase}
+            >
+              Primary source
+            </button>
+            <button
+              type="button"
+              onClick={() => setEvidenceFilter('unconfirmed')}
+              style={evidenceFilter === 'unconfirmed' ? filterButtonActive : filterButtonBase}
+            >
+              Unconfirmed
+            </button>
+          </div>
+          <span style={metaTextStyle}>
+            Showing {visibleCount} of {persons.length} persons
+          </span>
+        </div>
+
         <div style={sectionGridStyle}>
           <h3 style={{ margin: 0 }}>Persons by generation</h3>
           {persons.length === 0 ? (
             <p style={{ margin: 0 }}>No synthetic persons.</p>
+          ) : filteredGenerations.length === 0 ? (
+            <p style={{ margin: 0 }}>No persons match the current search or filter.</p>
           ) : (
-            generations.map(({ level, members }) => (
+            filteredGenerations.map(({ level, members }) => (
               <div key={level} style={generationGroupStyle}>
                 <h4 style={generationTitleStyle}>Generation {level + 1}</h4>
                 <ul style={listStyle}>
