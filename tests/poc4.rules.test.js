@@ -133,7 +133,7 @@ test('unauthorized users cannot list or read another owner\'s living persons', a
   );
   await assertFails(getDoc(doc(other, 'persons', 'living-1')));
 
-  const ownEmptyResult = await assertSucceeds(
+  await assertFails(
     getDocs(
       query(
         collection(other, 'persons'),
@@ -143,5 +143,4 @@ test('unauthorized users cannot list or read another owner\'s living persons', a
       )
     )
   );
-  expect(ownEmptyResult.empty).toBe(true);
 });

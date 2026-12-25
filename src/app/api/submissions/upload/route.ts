@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
+import { errorResponse, requireActiveUser } from '../../../../lib/server/firebaseAdmin';
 
 const UPLOAD_DIR = path.join(process.cwd(), 'local-seed', 'submissions');
 const ALLOWED_EXT = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.doc', '.docx', '.txt']);
@@ -12,6 +13,7 @@ function safeFileName(name: string): string {
 
 export async function POST(request: Request) {
   try {
+    await requireActiveUser(request);
     const formData = await request.formData();
     const file = formData.get('file');
     if (!(file instanceof File)) {
@@ -43,6 +45,9 @@ export async function POST(request: Request) {
       url: `/api/submissions/upload?file=${encodeURIComponent(storedName)}`
     });
   } catch (err) {
+    if (err instanceof Error && (err.message === 'Unauthorized' || err.message === 'Forbidden')) {
+      return errorResponse(err);
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Greška pri uploadu fajla.' },
       { status: 500 }
@@ -51,6 +56,11 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+  try {
+    await requireActiveUser(request);
+  } catch (error) {
+    return errorResponse(error);
+  }
   const { searchParams } = new URL(request.url);
   const fileParam = searchParams.get('file');
   if (!fileParam) {

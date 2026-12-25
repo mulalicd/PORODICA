@@ -1,9 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import type { CanonicalScope } from '../../export/bundle';
+import type { AppUserRecord } from '../../lib/governance';
+import AdminWorkspace from '../admin/AdminWorkspace';
+import CountUp from '../admin/CountUp';
 import EvidenceCarousel from './EvidenceCarousel';
+import RevealText from './RevealText';
+import ExportWorkspace from './ExportWorkspace';
+import AtlasHeader, { type AtlasWorkspace } from './AtlasHeader';
+import NavOverlay from './NavOverlay';
 import VerificationSeal from './VerificationSeal';
 import FamilyAtlas, {
   type AtlasFocusRequest,
@@ -26,24 +33,21 @@ import {
 export interface AtlasHomeProps {
   scope: CanonicalScope;
   user: User | null;
-  mode: 'owner' | 'unauthorized';
+  appUser: AppUserRecord;
+  theme: AtlasTheme;
+  onToggleTheme: () => void;
   message: string;
-  adminEmail: string;
-  adminPassword: string;
-  setAdminEmail: (value: string) => void;
-  setAdminPassword: (value: string) => void;
   query: string;
   setQuery: (value: string) => void;
   results: AtlasRecord[];
   submissionPanel: ReactNode;
-  onSignInAsAdmin: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
-  onDemoViewer: () => void | Promise<void>;
   onSignOut: () => void | Promise<void>;
   onAddPerson: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   onAddRelationship: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   onAddEvidence: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   onSearch: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   onDownloadExport: (kind: 'bundle' | 'gedcom') => void | Promise<void>;
+  onPromoted: () => void | Promise<void>;
 }
 
 function personInitials(name: string): string {
@@ -58,26 +62,24 @@ function personInitials(name: string): string {
 export default function AtlasHome({
   scope,
   user,
-  mode,
+  appUser,
+  theme,
+  onToggleTheme,
   message,
-  adminEmail,
-  adminPassword,
-  setAdminEmail,
-  setAdminPassword,
   query,
   setQuery,
   results,
   submissionPanel,
-  onSignInAsAdmin,
-  onDemoViewer,
   onSignOut,
   onAddPerson,
   onAddRelationship,
   onAddEvidence,
   onSearch,
-  onDownloadExport
+  onDownloadExport,
+  onPromoted
 }: AtlasHomeProps) {
-  const [theme, setTheme] = useState<AtlasTheme>('dark');
+  const [workspace, setWorkspace] = useState<AtlasWorkspace>('atlas');
+  const [navOpen, setNavOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'living' | 'placeholder' | 'private'>('all');
   const [focusRequest, setFocusRequest] = useState<AtlasFocusRequest | null>(null);
   const people = useMemo(() => mapAtlasPeople(scope.persons), [scope.persons]);
@@ -100,13 +102,8 @@ export default function AtlasHome({
     () => recentEvidence.filter((item) => mediaForEvidence([item]).length === 0),
     [recentEvidence]
   );
-  const roleLabel = mode === 'owner'
-    ? 'Owner / Admin'
-    : user?.isAnonymous
-      ? 'Unauthorized Viewer'
-      : user
-        ? 'Active Member'
-        : 'Unauthorized Viewer';
+  const isAdmin = appUser.role === 'admin' && appUser.status === 'active';
+  const roleLabel = isAdmin ? 'Owner / Admin' : 'Active Member';
   const friendlyMessage = message.length > 180
     ? 'Došlo je do greške. Provjerite unos i pokušajte ponovo.'
     : message;
@@ -120,14 +117,26 @@ export default function AtlasHome({
     );
   }, [query, scope.evidence]);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-
   function requestTree(request: Omit<AtlasFocusRequest, 'requestId'>): void {
     setFocusRequest({ ...request, requestId: Date.now() });
     window.setTimeout(() => {
       document.getElementById('atlas-tree')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+  }
+
+  function navigateFromOverlay(workspace: AtlasWorkspace, section?: 'home' | 'tree' | 'archive' | 'gallery'): void {
+    setWorkspace(workspace);
+    setNavOpen(false);
+    if (workspace !== 'atlas') return;
+    const target = section === 'tree'
+      ? 'atlas-tree'
+      : section === 'archive'
+        ? 'atlas-archive'
+        : section === 'gallery'
+          ? 'atlas-gallery'
+          : 'atlas-home';
+    window.setTimeout(() => {
+      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 0);
   }
 
@@ -143,51 +152,51 @@ export default function AtlasHome({
 
   return (
     <div className="atlas-app" data-theme={theme}>
-      <header className="atlas-topbar no-print">
-        <button type="button" className="atlas-brand" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-          <span className="atlas-brand-mark">R</span>
-          <span><strong>ROOTS</strong><small>Porodica Mulalić</small></span>
-        </button>
-        <div className="atlas-topbar-actions">
-          <span className={`atlas-role atlas-role-${mode}`}>{roleLabel}</span>
-          <button type="button" className="atlas-theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? 'Svijetla tema' : 'Tamna tema'}
-          </button>
-        </div>
-        <form className="atlas-login" onSubmit={onSignInAsAdmin} aria-label="Prijava vlasnika">
-          <input
-            aria-label="Admin email"
-            type="email"
-            autoComplete="email"
-            placeholder="Admin email"
-            value={adminEmail}
-            onChange={(event) => setAdminEmail(event.target.value)}
-            required
-          />
-          <input
-            aria-label="Admin password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="Lozinka"
-            value={adminPassword}
-            onChange={(event) => setAdminPassword(event.target.value)}
-            required
-          />
-          <button type="submit" className="atlas-button atlas-button-primary">Sign in as Owner</button>
-        </form>
-        <div className="atlas-demo-actions">
-          <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onDemoViewer()}>Sign in as Unauthorized Viewer</button>
-          <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onSignOut()} disabled={!user}>Sign out</button>
-        </div>
-      </header>
+      <AtlasHeader
+        roleLabel={roleLabel}
+        isAdmin={isAdmin}
+        signedIn={Boolean(user)}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        onOpenNav={() => setNavOpen(true)}
+        onNavigateAtlas={() => navigateFromOverlay('atlas', 'home')}
+        onNavigateAdmin={() => setWorkspace('admin')}
+        onSignOut={onSignOut}
+      />
+      <NavOverlay
+        open={navOpen}
+        isAdmin={isAdmin}
+        theme={theme}
+        onClose={() => setNavOpen(false)}
+        onToggleTheme={onToggleTheme}
+        onNavigate={navigateFromOverlay}
+        onSignOut={onSignOut}
+      />
       {friendlyMessage ? <p className="atlas-message no-print" role="alert">{friendlyMessage}</p> : null}
 
-      <main className="atlas-bento">
+      {workspace === 'admin' ? (
+        <AdminWorkspace
+          currentUser={user!}
+          appUser={appUser}
+          onBack={() => setWorkspace('atlas')}
+          onExport={() => setWorkspace('exports')}
+          onPromoted={onPromoted}
+        />
+      ) : workspace === 'exports' ? (
+        <ExportWorkspace
+          scope={scope}
+          canExport={isAdmin}
+          onDownloadExport={onDownloadExport}
+          onBack={() => setWorkspace('atlas')}
+        />
+      ) : (
+        <>
+      <main className="atlas-bento" id="atlas-home">
         <section className="atlas-card atlas-hero atlas-span-7">
           <div className="atlas-hero-grid">
             <div className="atlas-hero-copy-block">
               <span className="atlas-eyebrow">Porodični arhiv · Digitalni muzej</span>
-              <h1>{oldestPerson ? oldestPerson.name : 'Priče koje ostaju'}</h1>
+              <h1><RevealText>{oldestPerson ? oldestPerson.name : 'Priče koje ostaju'}</RevealText></h1>
               <p className="atlas-hero-lead">
                 {oldestPerson
                   ? `${oldestPerson.birth || 'Nepoznat datum'} · ${oldestPerson.birthPlace || 'Nepoznata lokacija'}`
@@ -204,7 +213,7 @@ export default function AtlasHome({
                 disabled={atlasBranches.length === 0}
                 onClick={() => requestTree(atlasBranches[0] ? { branchId: atlasBranches[0].id } : {})}
               >
-                Otvori Atlas →
+                Otvori Atlas
               </button>
             </div>
             <div className="atlas-hero-portrait-wrap" aria-label="Monogram najstarijeg pretka">
@@ -253,7 +262,7 @@ export default function AtlasHome({
               {filteredPeople.length === 0 && evidenceMatches.length === 0 ? <p className="atlas-muted">Nema podudaranja.</p> : null}
             </div>
           ) : (
-            <p className="atlas-muted">{results.length} projekcija · {filteredPeople.length} osoba u trenutnom pogledu</p>
+            <p className="atlas-muted"><CountUp value={results.length} /> projekcija · <CountUp value={filteredPeople.length} /> osoba u trenutnom pogledu</p>
           )}
         </section>
 
@@ -264,7 +273,7 @@ export default function AtlasHome({
             <div className="atlas-branch-list">
               {atlasBranches.slice(0, 4).map((branch) => (
                 <button type="button" key={branch.id} onClick={() => requestTree({ branchId: branch.id })}>
-                  <span>{branch.label}</span><small className="atlas-mono">{branch.personIds.length} osoba</small>
+                  <span>{branch.label}</span><small className="atlas-mono"><CountUp value={branch.personIds.length} /> osoba</small>
                 </button>
               ))}
             </div>
@@ -281,10 +290,10 @@ export default function AtlasHome({
           <span className="atlas-eyebrow">Arhivski metapodaci</span>
           <h2>Kanonski opseg</h2>
           <dl className="atlas-metadata-list">
-            <div><dt>persons</dt><dd className="atlas-mono">{scope.persons.length}</dd></div>
-            <div><dt>relationships</dt><dd className="atlas-mono">{scope.relationships.length}</dd></div>
-            <div><dt>evidence</dt><dd className="atlas-mono">{scope.evidence.length}</dd></div>
-            <div><dt>searchProjections</dt><dd className="atlas-mono">{scope.searchProjections.length}</dd></div>
+            <div><dt>persons</dt><dd className="atlas-mono"><CountUp value={scope.persons.length} /></dd></div>
+            <div><dt>relationships</dt><dd className="atlas-mono"><CountUp value={scope.relationships.length} /></dd></div>
+            <div><dt>evidence</dt><dd className="atlas-mono"><CountUp value={scope.evidence.length} /></dd></div>
+            <div><dt>searchProjections</dt><dd className="atlas-mono"><CountUp value={scope.searchProjections.length} /></dd></div>
           </dl>
           <p className="atlas-mono atlas-metadata-foot">ACTA NON VERBA · OD-01 · OD-09 · OD-10 · OD-12 · OD-16A</p>
         </section>
@@ -296,12 +305,12 @@ export default function AtlasHome({
           relationships={scope.relationships}
           evidence={scope.evidence}
           theme={theme}
-          onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          onToggleTheme={onToggleTheme}
           focusRequest={focusRequest}
         />
       </div>
 
-      <section className="atlas-archive no-print" aria-label="Arhivski alati">
+      <section className="atlas-archive no-print" id="atlas-archive" aria-label="Arhivski alati">
         <div className="atlas-section-heading">
           <div><span className="atlas-eyebrow">Arhivski alati</span><h2>Upravljanje zapisima</h2></div>
           <p>Sintetički podaci · bez live Firebase zavisnosti u PoC okruženju</p>
@@ -313,7 +322,7 @@ export default function AtlasHome({
               <label>Display name<input name="displayName" type="text" /></label>
               <label className="atlas-check"><input name="isLiving" type="checkbox" defaultChecked /> isLiving</label>
               <label className="atlas-check"><input name="placeholder" type="checkbox" /> unresolved placeholder</label>
-              <button type="submit" className="atlas-button atlas-button-primary" disabled={!user || mode !== 'owner'}>Add person</button>
+              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Add person</button>
             </form>
           </details>
           <details className="atlas-tool-card">
@@ -332,7 +341,7 @@ export default function AtlasHome({
                 <option value="one-to-many">one-to-many</option>
                 <option value="many-to-many">many-to-many</option>
               </select>
-              <button type="submit" className="atlas-button atlas-button-primary" disabled={!user || mode !== 'owner'}>Add relationship</button>
+              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Add relationship</button>
             </form>
           </details>
           <details className="atlas-tool-card">
@@ -360,13 +369,13 @@ export default function AtlasHome({
                   {scope.relationships.map((relationship, index) => <option key={String(relationship.relationshipId ?? index)} value={String(relationship.relationshipId ?? '')}>{relationshipOptionLabel(relationship)}</option>)}
                 </select>
               </label>
-              <button type="submit" className="atlas-button atlas-button-primary" disabled={!user || mode !== 'owner'}>Add evidence</button>
+              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Add evidence</button>
             </form>
           </details>
         </div>
 
         <div className="atlas-archive-columns">
-          <section className="atlas-tool-card">
+          <section className="atlas-tool-card" id="atlas-gallery">
             <div className="atlas-section-heading"><h3>Evidence arhiv</h3><span className="atlas-mono">{scope.evidence.length} zapisa</span></div>
             {scope.evidence.length === 0 ? <p className="atlas-muted">Nema sintetičkih dokaza.</p> : (
               <div className="atlas-evidence-list">
@@ -388,8 +397,8 @@ export default function AtlasHome({
             <div className="atlas-section-heading"><h3>Export</h3><span className="atlas-eyebrow">OD-16A</span></div>
             <p>Lossless canonical bundle i sekundarni GEDCOM export sa loss-report manifestom.</p>
             <div className="atlas-button-row">
-              <button type="button" className="atlas-button atlas-button-primary" onClick={() => void onDownloadExport('bundle')} disabled={!user || mode !== 'owner'}>Download Lossless JSON Bundle</button>
-              <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onDownloadExport('gedcom')} disabled={!user || mode !== 'owner'}>Download GEDCOM + loss-report.json</button>
+              <button type="button" className="atlas-button atlas-button-primary" onClick={() => void onDownloadExport('bundle')} disabled={!isAdmin}>Download Lossless JSON Bundle</button>
+              <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onDownloadExport('gedcom')} disabled={!isAdmin}>Download GEDCOM + loss-report.json</button>
             </div>
             <div className="atlas-canonical-counts">
               <span className="atlas-eyebrow">Canonical scope counts</span>
@@ -399,6 +408,8 @@ export default function AtlasHome({
         </div>
         <div className="atlas-submissions">{submissionPanel}</div>
       </section>
+        </>
+      )}
 
       <footer className="atlas-footer no-print">
         <span>ROOTS · Digitalni porodični atlas</span>

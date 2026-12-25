@@ -69,6 +69,7 @@ export default function PersonInspector({
       (typeof item.subjectRelationshipId === 'string' && relationshipIds.has(item.subjectRelationshipId))
   );
   const media = mediaForPerson(evidence, person.id);
+  const portrait = media.find((item) => item.kind === 'image');
   const mediaRecords = personEvidence.filter((item) => mediaForEvidence([item]).length === 0);
   const timeline = [
     person.birth ? { date: person.birth, label: `Rođena/rođen${person.birthPlace ? ` · ${person.birthPlace}` : ''}` } : null,
@@ -118,7 +119,11 @@ export default function PersonInspector({
         <button type="button" className="atlas-icon-button" onClick={onClose} aria-label="Zatvori inspector">×</button>
       </div>
       <section className="atlas-inspector-card atlas-inspector-profile">
-        <div className="atlas-portrait" aria-hidden="true">{initials(person.name)}</div>
+        <div className="atlas-portrait" aria-hidden="true">
+          {portrait
+            ? <img src={portrait.src} alt="" className="atlas-portrait-photo" />
+            : initials(person.name)}
+        </div>
         <div>
           <h2>{person.name}</h2>
           <p className="atlas-mono">

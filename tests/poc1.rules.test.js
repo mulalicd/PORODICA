@@ -24,6 +24,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await env.clearFirestore();
+  await seedAppUser('owner-a');
 });
 
 function dbFor(uid) {
@@ -127,6 +128,10 @@ describe('unresolved person access', () => {
 });
 
 describe('relationship ownership', () => {
+  beforeEach(async () => {
+    await seedAppUser('user-b');
+  });
+
   const base = {
     fromId: 'p1',
     toId: 'p2',

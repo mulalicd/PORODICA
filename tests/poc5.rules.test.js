@@ -87,12 +87,11 @@ test('other users cannot read or list another owner evidence', async () => {
     )
   );
 
-  const ownEmptyResult = await assertSucceeds(
+  await assertFails(
     getDocs(
       query(collection(other, 'evidence'), where('ownerUid', '==', 'other-1'))
     )
   );
-  expect(ownEmptyResult.empty).toBe(true);
 });
 
 test('evidence rules reject missing ownership and ownership spoofing', async () => {

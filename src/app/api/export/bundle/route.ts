@@ -6,14 +6,14 @@ import type { CanonicalScope } from '../../../../export/bundle';
 import { assertScopeOwner } from '../../../../lib/access';
 import {
   errorResponse,
-  requireEmulatorUser
+  requireActiveUser
 } from '../../../../lib/server/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const { uid } = await requireEmulatorUser(request);
+    const { uid } = await requireActiveUser(request);
     const scope = (await request.json()) as CanonicalScope;
     assertScopeOwner(scope, uid);
     const body = serializeExportBundle(

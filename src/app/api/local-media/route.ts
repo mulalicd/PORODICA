@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
+import { errorResponse, requireActiveUser } from '../../../lib/server/firebaseAdmin';
 
 const MEDIA_MAP_PATH = path.join(process.cwd(), 'local-seed', 'media-map.json');
 
@@ -40,6 +41,11 @@ function loadMediaMap(): MediaMap | null {
 }
 
 export async function GET(request: NextRequest) {
+  try {
+    await requireActiveUser(request);
+  } catch (error) {
+    return errorResponse(error);
+  }
   const mediaMap = loadMediaMap();
   if (!mediaMap) {
     return NextResponse.json({ items: [] });

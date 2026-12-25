@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
   Background,
+  BaseEdge,
+  getBezierPath,
   Handle,
   MarkerType,
   MiniMap,
   Position,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
   type ReactFlowInstance
@@ -18,6 +21,7 @@ import {
   getAtlasGenerations,
   getSpotlightRelation,
   mapAtlasPeople,
+  mediaForPerson,
   mapAtlasRelationships,
   type AtlasPerson,
   type AtlasRecord,
@@ -59,11 +63,15 @@ interface AtlasNodeData {
   relation: AtlasSpotlightRelation;
   active: boolean;
   dimmed: boolean;
+  portraitUrl: string;
 }
 
 interface AtlasEdgeData {
   kind: AtlasRelationship['kind'];
   label: string;
+  color: string;
+  gradientTo: string;
+  dimmed: boolean;
 }
 
 const nodeTypes = { person: PersonNode };
@@ -78,15 +86,20 @@ function initials(name: string): string {
 }
 
 function PersonNode({ data }: NodeProps<AtlasNodeData>) {
-  const { person, evidenceCount, generation, relation, active, dimmed } = data;
+  const { person, evidenceCount, generation, relation, active, dimmed, portraitUrl } = data;
   return (
     <div
-      className={`atlas-person-node atlas-generation-${generation % 4} atlas-relation-${relation}${person.placeholder ? ' atlas-person-placeholder' : ''}${active ? ' atlas-person-active' : ''}${dimmed ? ' atlas-node-dimmed' : ''}`}
+      className={`atlas-person-node atlas-medallion atlas-generation-${generation % 4} atlas-relation-${relation}${person.placeholder ? ' atlas-person-placeholder' : ''}${active ? ' atlas-person-active' : ''}${dimmed ? ' atlas-node-dimmed' : ''}`}
       data-person-id={person.id}
     >
       <Handle type="target" position={Position.Top} className="atlas-handle" />
+      <span className="atlas-node-generation-rail" aria-hidden="true" />
       <div className="atlas-node-content">
-        <div className="atlas-node-portrait" aria-hidden="true">{initials(person.name)}</div>
+        <div className="atlas-node-portrait" aria-hidden="true">
+          {portraitUrl
+            ? <img src={portraitUrl} alt="" className="atlas-node-photo" />
+            : <span className="atlas-node-monogram">{initials(person.name)}</span>}
+        </div>
         <div className="atlas-node-copy">
           <div className="atlas-node-kicker">
             <span>Generacija {generation + 1}</span>
@@ -120,18 +133,66 @@ function edgeRelation(
   return 'related';
 }
 
-function edgeColor(
+function edgeColors(
   relationship: AtlasRelationship,
   relative: 'parent' | 'partner' | 'child' | 'related',
   highlighted: boolean,
   theme: AtlasTheme
-): string {
-  if (highlighted && relative === 'parent') return '#3B82F6';
-  if (highlighted && relative === 'child') return '#10B981';
-  if (relationship.kind === 'partner') return theme === 'dark' ? '#C2A16A' : '#315A46';
-  if (relationship.kind === 'parent') return '#8F6F47';
-  return theme === 'dark' ? '#8B8B83' : '#5C5852';
+): [string, string] {
+  if (highlighted && relative === 'parent') return ['#5FA8D3', '#5FA8D3'];
+  if (highlighted && relative === 'child') return ['#52B788', '#52B788'];
+  if (highlighted && relative === 'partner') return ['#E2BE74', '#C9A25B'];
+  if (relationship.kind === 'partner') {
+    return theme === 'dark' ? ['#E2BE74', '#8F6F47'] : ['#8F6F47', '#315A46'];
+  }
+  if (relationship.kind === 'parent') {
+    return theme === 'dark' ? ['#C9A25B', '#8F6F47'] : ['#8F6F47', '#315A46'];
+  }
+  return theme === 'dark' ? ['#9FB0B8', '#6C808A'] : ['#5C5852', '#7C776F'];
 }
+
+function AtlasBezierEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  style,
+  markerEnd,
+  data
+}: EdgeProps<AtlasEdgeData>) {
+  const [edgePath] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition
+  });
+  const gradientId = `atlas-edge-gradient-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+  const color = data?.color ?? '#C9A25B';
+  const gradientTo = data?.gradientTo ?? '#8F6F47';
+  return (
+    <>
+      <defs>
+        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={color} />
+          <stop offset="100%" stopColor={gradientTo} />
+        </linearGradient>
+      </defs>
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        markerEnd={markerEnd}
+        style={{ ...style, stroke: `url(#${gradientId})` }}
+      />
+    </>
+  );
+}
+
+const edgeTypes = { atlasBezier: AtlasBezierEdge };
 
 export default function FamilyAtlas({
   persons,
@@ -237,7 +298,8 @@ export default function FamilyAtlas({
           generation: generations.get(person.id) ?? person.generation,
           relation,
           active,
-          dimmed
+          dimmed,
+          portraitUrl: mediaForPerson(evidence, person.id).find((item) => item.kind === 'image')?.src ?? ''
         },
         sourcePosition: Position.Bottom,
         targetPosition: Position.Top,
@@ -248,6 +310,7 @@ export default function FamilyAtlas({
         ariaLabel: person.name,
         style: {
           opacity: dimmed ? 0.14 : 1,
+          filter: dimmed ? 'grayscale(0.75)' : 'none',
           transition: 'opacity 280ms ease',
           width: ATLAS_NODE_WIDTH
         }
@@ -267,20 +330,20 @@ export default function FamilyAtlas({
           (relationship.fromId === selectedPersonId || relationship.toId === selectedPersonId) &&
           (relative === 'parent' || relative === 'partner' || relative === 'child');
         const dimmed = mode === 'spotlight' && !directlyConnected;
-        const color = edgeColor(relationship, relative, directlyConnected, theme);
+        const [color, gradientTo] = edgeColors(relationship, relative, directlyConnected, theme);
         return {
           id: relationship.id,
           source: relationship.fromId,
           target: relationship.toId,
-          type: 'smoothstep',
-          data: { kind: relationship.kind, label: relationship.type },
+          type: 'atlasBezier',
+          data: { kind: relationship.kind, label: relationship.type, color, gradientTo, dimmed },
           ariaLabel: `${relationship.fromId} → ${relationship.toId}: ${relationship.type}`,
           animated: false,
           style: {
             stroke: color,
-            strokeWidth: directlyConnected && relationship.kind === 'partner' ? 3 : directlyConnected ? 2.5 : 1.5,
+            strokeWidth: directlyConnected && relationship.kind === 'partner' ? 2.8 : directlyConnected ? 2.4 : 1.8,
             opacity: dimmed ? 0.14 : 0.82,
-            filter: dimmed ? 'grayscale(0.7)' : 'none',
+            filter: dimmed ? 'grayscale(0.75)' : 'none',
             transition: 'opacity 280ms ease'
           },
           className: `atlas-edge atlas-edge-${relative}${dimmed ? ' atlas-edge-dimmed' : ''}`,
@@ -364,7 +427,7 @@ export default function FamilyAtlas({
     setExporting(true);
     setExportMessage('');
     try {
-      const background = theme === 'dark' ? '#121212' : '#F3F4F0';
+      const background = theme === 'dark' ? '#060D12' : '#F3F4F0';
       if (kind === 'png') {
         await exportAtlasPng(flowElement, instance.getNodes(), exportScale, background);
       } else {
@@ -401,6 +464,7 @@ export default function FamilyAtlas({
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
               onInit={setInstance}
               onNodeClick={(_, node) => focusPerson(node.id)}
               fitView
@@ -413,15 +477,15 @@ export default function FamilyAtlas({
               deleteKeyCode={null}
               className="atlas-react-flow"
             >
-              <Background gap={28} size={1} color={theme === 'dark' ? '#2C2C2C' : '#D8D5CC'} />
+              <Background gap={28} size={1} color={theme === 'dark' ? '#29414B' : '#D8D5CC'} />
               {showMinimap ? (
                 <MiniMap
                   className="atlas-minimap"
                   nodeColor={(node) => {
                     const person = (node.data as AtlasNodeData | undefined)?.person;
-                    return person?.placeholder ? '#8F6F47' : person?.private ? '#C2A16A' : '#6F8F7B';
+                    return person?.placeholder ? '#8F6F47' : person?.private ? '#C9A25B' : '#52B788';
                   }}
-                  maskColor={theme === 'dark' ? 'rgba(18,18,18,0.72)' : 'rgba(243,244,240,0.72)'}
+                  maskColor={theme === 'dark' ? 'rgba(6,13,18,0.72)' : 'rgba(243,244,240,0.72)'}
                 />
               ) : null}
             </ReactFlow>

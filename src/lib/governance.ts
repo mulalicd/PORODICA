@@ -1,5 +1,5 @@
 export type AppUserRole = 'admin' | 'member';
-export type AppUserStatus = 'active' | 'revoked';
+export type AppUserStatus = 'pending' | 'active' | 'rejected' | 'suspended' | 'revoked';
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 
 export interface AppUserRecord {
@@ -8,6 +8,7 @@ export interface AppUserRecord {
   displayName: string;
   role: AppUserRole;
   status: AppUserStatus;
+  createdAt?: string;
   grantedByUid?: string;
   grantedAt?: string;
 }

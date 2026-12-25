@@ -1,16 +1,27 @@
 'use client';
+
 import SubmissionPanel from '../components/SubmissionPanel';
 import AtlasHome from '../components/atlas/AtlasHome';
+import AuthGate, { type SignupInput } from '../components/auth/AuthGate';
+import AccessStatus from '../components/auth/AccessStatus';
+import CinematicLoader from '../components/auth/CinematicLoader';
+import type { AtlasTheme } from '../components/atlas/FamilyAtlas';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   type User
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
+import {
+  createPendingAppUser,
+  getAppUser,
+  subscribeToAppUser
+} from '../lib/appUsers';
+import type { AppUserRecord } from '../lib/governance';
 import {
   getExportScope,
   searchPeople,
@@ -27,122 +38,219 @@ const emptyScope: CanonicalScope = {
   searchProjections: []
 };
 
-function recordText(
-  record: Record<string, unknown>,
-  ...keys: string[]
-): string {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.length > 0) {
-      return value;
-    }
-  }
-  return '';
-}
-
-function personOptionLabel(person: Record<string, unknown>): string {
-  const name = recordText(person, 'displayName', 'name') || 'Unresolved Placeholder';
-  return `${name} (${recordText(person, 'personId')})`;
-}
-
-function relationshipOptionLabel(
-  relationship: Record<string, unknown>
-): string {
-  const from =
-    recordText(relationship, 'fromPersonId', 'fromId') || 'unknown';
-  const to = recordText(relationship, 'toPersonId', 'toId') || 'unknown';
-  return `${recordText(relationship, 'relationshipId')} (${from} → ${to})`;
-}
-
-function evidenceTitle(evidence: Record<string, unknown>): string {
-  return (
-    recordText(evidence, 'title', 'reference', 'recordReference', 'claim') ||
-    recordText(evidence, 'evidenceId') ||
-    'Synthetic evidence'
-  );
-}
-
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
-  const [mode, setMode] = useState<'owner' | 'unauthorized'>('unauthorized');
+  const [appUser, setAppUser] = useState<AppUserRecord | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [authActionLoading, setAuthActionLoading] = useState(false);
+  const [booting, setBooting] = useState(true);
   const [scope, setScope] = useState<CanonicalScope>(emptyScope);
   const [results, setResults] = useState<Array<Record<string, unknown>>>([]);
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
+  const [theme, setTheme] = useState<AtlasTheme>('dark');
+  const profileUnsubscribeRef = useRef<(() => void) | null>(null);
+  const authGenerationRef = useRef(0);
+  const dataGenerationRef = useRef(0);
+  const authActionRef = useRef(false);
+  const pendingProfileRef = useRef<AppUserRecord | null>(null);
+  const isAdmin = appUser?.role === 'admin' && appUser.status === 'active';
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        const savedMode = sessionStorage.getItem('roots_demo_mode');
-        if (savedMode === 'owner' || savedMode === 'unauthorized') {
-          setMode(savedMode);
-        }
-        void refreshData(currentUser);
-      } else {
-        setMode('unauthorized');
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+      const generation = ++authGenerationRef.current;
+      dataGenerationRef.current += 1;
+      if (pendingProfileRef.current?.uid !== currentUser?.uid) {
+        pendingProfileRef.current = null;
       }
+      profileUnsubscribeRef.current?.();
+      profileUnsubscribeRef.current = null;
+      setUser(currentUser);
+      setScope(emptyScope);
+      setResults([]);
+      if (!currentUser) {
+        authActionRef.current = false;
+        setAuthActionLoading(false);
+        setAppUser(null);
+        setAuthLoading(false);
+        setProfileLoading(false);
+        setMessage('');
+        return;
+      }
+      setProfileLoading(true);
+      profileUnsubscribeRef.current = subscribeToAppUser(
+        currentUser.uid,
+        (snapshot) => {
+          if (!active || generation !== authGenerationRef.current) return;
+          const dataGeneration = ++dataGenerationRef.current;
+          const profile = snapshot ?? (
+            pendingProfileRef.current?.uid === currentUser.uid
+              ? pendingProfileRef.current
+              : null
+          );
+          if (snapshot && pendingProfileRef.current?.uid === currentUser.uid) {
+            pendingProfileRef.current = null;
+          }
+          if (authActionRef.current && !profile) {
+            setAppUser(null);
+            setAuthLoading(false);
+            return;
+          }
+          authActionRef.current = false;
+          setAuthActionLoading(false);
+          setAppUser(profile);
+          setAuthLoading(false);
+          setProfileLoading(false);
+          if (profile?.status === 'active') {
+            void refreshData(currentUser, profile, dataGeneration);
+          } else {
+            setScope(emptyScope);
+            setResults([]);
+          }
+        },
+        (error) => {
+          if (!active || generation !== authGenerationRef.current) return;
+          dataGenerationRef.current += 1;
+          authActionRef.current = false;
+          setAuthActionLoading(false);
+          setAppUser(null);
+          setAuthLoading(false);
+          setProfileLoading(false);
+          setScope(emptyScope);
+          setResults([]);
+          setMessage(error.message || 'Profil nije dostupan.');
+        }
+      );
     });
+    return () => {
+      active = false;
+      authGenerationRef.current += 1;
+      unsubscribeAuth();
+      profileUnsubscribeRef.current?.();
+    };
   }, []);
 
-  async function refreshData(activeUser: User): Promise<void> {
+  async function refreshData(
+    activeUser: User,
+    profile?: AppUserRecord | null,
+    dataGeneration = dataGenerationRef.current
+  ): Promise<void> {
+    if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
     try {
+      const initialProfile = profile ?? await getAppUser(activeUser.uid);
+      if (
+        auth.currentUser?.uid !== activeUser.uid ||
+        dataGeneration !== dataGenerationRef.current ||
+        initialProfile?.status !== 'active'
+      ) {
+        setScope(emptyScope);
+        setResults([]);
+        return;
+      }
       const nextScope = await getExportScope(activeUser.uid);
+      if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
+      const nextResults = await searchPeople('');
+      if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
+      const latestProfile = await getAppUser(activeUser.uid);
+      if (
+        auth.currentUser?.uid !== activeUser.uid ||
+        dataGeneration !== dataGenerationRef.current ||
+        latestProfile?.status !== 'active'
+      ) {
+        setScope(emptyScope);
+        setResults([]);
+        return;
+      }
       setScope(nextScope);
-      setResults(await searchPeople(''));
+      setResults(nextResults);
       setMessage('');
     } catch (error) {
+      if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
+      setScope(emptyScope);
+      setResults([]);
       setMessage(error instanceof Error ? error.message : 'Unable to load data');
     }
   }
 
-  async function signInAsAdmin(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (!adminEmail || !adminPassword) {
-      setMessage('Unesite admin email i lozinku.');
-      return;
-    }
-    try {
-      const credential = await signInWithEmailAndPassword(auth, adminEmail, adminPassword);
-      sessionStorage.setItem('roots_demo_mode', 'owner');
-      setMode('owner');
-      setUser(credential.user);
-      setAdminPassword('');
-      await refreshData(credential.user);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
-    }
+  async function login(email: string, password: string): Promise<void> {
+    setMessage('');
+    pendingProfileRef.current = null;
+    await signInWithEmailAndPassword(auth, email, password);
   }
 
-  async function demoSignInAsViewer(): Promise<void> {
-    try {
-      const credential = await signInAnonymously(auth);
-      sessionStorage.setItem('roots_demo_mode', 'unauthorized');
-      setMode('unauthorized');
-      setUser(credential.user);
-      await refreshData(credential.user);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
-    }
-  }
-
-  async function signOutDemo(): Promise<void> {
-    await signOut(auth);
-    setUser(null);
-    setAdminPassword('');
-    sessionStorage.removeItem('roots_demo_mode');
-    setMode('unauthorized');
+  async function signup(input: SignupInput): Promise<void> {
+    setMessage('');
+    authActionRef.current = true;
+    dataGenerationRef.current += 1;
+    pendingProfileRef.current = null;
     setScope(emptyScope);
     setResults([]);
+    setAuthActionLoading(true);
+    setProfileLoading(true);
+    try {
+      const credential = await createUserWithEmailAndPassword(auth, input.email, input.password);
+      await credential.user.getIdToken();
+      const profile = await createPendingAppUser(
+        credential.user.uid,
+        credential.user.email ?? input.email,
+        input.displayName
+      );
+      pendingProfileRef.current = profile;
+      if (auth.currentUser?.uid === credential.user.uid) {
+        authActionRef.current = false;
+        setAuthActionLoading(false);
+        setAppUser(profile);
+        setAuthLoading(false);
+        setProfileLoading(false);
+      }
+    } catch (error) {
+      pendingProfileRef.current = null;
+      if (auth.currentUser) await signOut(auth).catch(() => undefined);
+      authActionRef.current = false;
+      setAuthActionLoading(false);
+      setProfileLoading(false);
+      throw error;
+    }
+  }
+
+  async function signOutUser(): Promise<void> {
+    dataGenerationRef.current += 1;
+    await signOut(auth);
+    authActionRef.current = false;
+    pendingProfileRef.current = null;
+    setAuthActionLoading(false);
+    setUser(null);
+    setAppUser(null);
+    setScope(emptyScope);
+    setResults([]);
+    setMessage('');
+    sessionStorage.removeItem('roots_demo_mode');
+  }
+
+  async function checkStatus(): Promise<void> {
+    if (!user) return;
+    setProfileLoading(true);
+    try {
+      const profile = await getAppUser(user.uid);
+      if (auth.currentUser?.uid !== user.uid) return;
+      setAppUser(profile);
+      if (profile?.status === 'active') await refreshData(user, profile);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Status nije dostupan.');
+    } finally {
+      setProfileLoading(false);
+    }
   }
 
   async function addPerson(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!user || mode !== 'owner') {
-      return;
-    }
+    if (!user || !isAdmin) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const placeholder = data.get('placeholder') === 'on';
@@ -160,28 +268,23 @@ export default function Home() {
         user.uid
       );
       form.reset();
-      await refreshData(user);
+      await refreshData(user, appUser);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to add person');
     }
   }
 
-  async function addRelationship(
-    event: FormEvent<HTMLFormElement>
-  ): Promise<void> {
+  async function addRelationship(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!user || mode !== 'owner') {
-      return;
-    }
+    if (!user || !isAdmin) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const cardinality = String(data.get('cardinality'));
-    const cardinalityRule =
-      cardinality === 'one-to-one'
-        ? { min: 1, max: 1 }
-        : cardinality === 'one-to-many'
-          ? { min: 1, max: null }
-          : { min: 0, max: null };
+    const cardinalityRule = cardinality === 'one-to-one'
+      ? { min: 1, max: 1 }
+      : cardinality === 'one-to-many'
+        ? { min: 1, max: null }
+        : { min: 0, max: null };
     try {
       await writeRelationship(
         {
@@ -197,7 +300,7 @@ export default function Home() {
         user.uid
       );
       form.reset();
-      await refreshData(user);
+      await refreshData(user, appUser);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to add relationship');
     }
@@ -205,9 +308,7 @@ export default function Home() {
 
   async function addEvidence(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!user || mode !== 'owner') {
-      return;
-    }
+    if (!user || !isAdmin) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const personId = String(data.get('personId') ?? '');
@@ -220,9 +321,7 @@ export default function Home() {
       if ((!personId && !relationshipId) || (personId && relationshipId)) {
         throw new Error('Link evidence to exactly one person or relationship');
       }
-      if (!title && !description && !reference) {
-        throw new Error('Evidence text is required');
-      }
+      if (!title && !description && !reference) throw new Error('Evidence text is required');
       const input: Record<string, unknown> = {
         evidenceId: `synthetic-evidence-${Date.now()}`,
         kind,
@@ -232,18 +331,13 @@ export default function Home() {
         subjectPersonId: personId || undefined,
         subjectRelationshipId: relationshipId || undefined
       };
-      if (kind === 'primary_source') {
-        input.reference = reference || title || description;
-      } else if (kind === 'record') {
-        input.recordReference = reference || title || description;
-      } else if (kind === 'unconfirmed_claim') {
-        input.claim = description || reference || title;
-      } else {
-        throw new Error('Unsupported evidence type');
-      }
+      if (kind === 'primary_source') input.reference = reference || title || description;
+      else if (kind === 'record') input.recordReference = reference || title || description;
+      else if (kind === 'unconfirmed_claim') input.claim = description || reference || title;
+      else throw new Error('Unsupported evidence type');
       await writeEvidence(input, user.uid);
       form.reset();
-      await refreshData(user);
+      await refreshData(user, appUser);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to add evidence');
     }
@@ -251,6 +345,7 @@ export default function Home() {
 
   async function runSearch(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!isAdmin && appUser?.status !== 'active') return;
     try {
       setResults(await searchPeople(query));
     } catch (error) {
@@ -259,9 +354,7 @@ export default function Home() {
   }
 
   async function downloadExport(kind: 'bundle' | 'gedcom'): Promise<void> {
-    if (!user) {
-      return;
-    }
+    if (!user || !isAdmin) return;
     try {
       const exportScope = await getExportScope(user.uid);
       const token = await user.getIdToken();
@@ -276,17 +369,14 @@ export default function Home() {
           body: JSON.stringify(exportScope)
         }
       );
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
+      if (!response.ok) throw new Error(await response.text());
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download =
-        kind === 'bundle'
-          ? 'roots-lossless-bundle.json'
-          : 'roots-gedcom-loss-report.zip';
+      anchor.download = kind === 'bundle'
+        ? 'roots-lossless-bundle.json'
+        : 'roots-gedcom-loss-report.zip';
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -296,38 +386,91 @@ export default function Home() {
 
   const submissionPanel = (
     <SubmissionPanel
-      persons={scope.persons.map((p) => ({
-        personId: String(p.personId ?? ''),
-        displayName: String(p.displayName ?? p.name ?? p.personId ?? '')
+      persons={scope.persons.map((person) => ({
+        personId: String(person.personId ?? ''),
+        displayName: String(person.displayName ?? person.name ?? person.personId ?? '')
       }))}
       currentUserUid={user?.uid ?? ''}
-      isAdmin={mode === 'owner'}
-      onPromoted={() => { if (user) void refreshData(user); }}
+      isAdmin={isAdmin}
+      onPromoted={() => { if (user && appUser) void refreshData(user, appUser); }}
     />
   );
+
+  if (booting) {
+    return <CinematicLoader onComplete={() => setBooting(false)} />;
+  }
+  if (authLoading || profileLoading || authActionLoading) {
+    return (
+      <main className="atlas-auth-loading" role="status" aria-live="polite">
+        <span className="atlas-brand-mark">R</span>
+        <strong>ROOTS · Porodica Mulalić</strong>
+        <span>Učitavanje arhivskog pristupa…</span>
+      </main>
+    );
+  }
+  if (!user) {
+    return (
+      <AuthGate
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onLogin={login}
+        onSignup={signup}
+      />
+    );
+  }
+  if (!appUser) {
+    return (
+      <AccessStatus
+        status="missing"
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSignOut={signOutUser}
+      />
+    );
+  }
+  if (appUser.status === 'pending') {
+    return (
+      <AccessStatus
+        status="pending"
+        displayName={appUser.displayName}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSignOut={signOutUser}
+        onCheckStatus={checkStatus}
+      />
+    );
+  }
+  if (appUser.status !== 'active') {
+    return (
+      <AccessStatus
+        status={appUser.status}
+        displayName={appUser.displayName}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSignOut={signOutUser}
+      />
+    );
+  }
 
   return (
     <AtlasHome
       scope={scope}
       user={user}
-      mode={mode}
+      appUser={appUser}
+      theme={theme}
+      onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
       message={message}
-      adminEmail={adminEmail}
-      adminPassword={adminPassword}
-      setAdminEmail={setAdminEmail}
-      setAdminPassword={setAdminPassword}
       query={query}
       setQuery={setQuery}
       results={results}
       submissionPanel={submissionPanel}
-      onSignInAsAdmin={signInAsAdmin}
-      onDemoViewer={demoSignInAsViewer}
-      onSignOut={signOutDemo}
+      onSignOut={signOutUser}
       onAddPerson={addPerson}
       onAddRelationship={addRelationship}
       onAddEvidence={addEvidence}
       onSearch={runSearch}
       onDownloadExport={downloadExport}
+      onPromoted={() => { if (user && appUser) void refreshData(user, appUser); }}
     />
   );
 }

@@ -4,14 +4,14 @@ import { findPersonById } from '../../../../lib/personLookup';
 import {
   errorResponse,
   getEmulatorAdmin,
-  requireEmulatorUser
+  requireActiveUser
 } from '../../../../lib/server/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const { uid } = await requireEmulatorUser(request);
+    const { uid } = await requireActiveUser(request);
     const body = (await request.json()) as { personIds?: unknown };
     if (
       !Array.isArray(body.personIds) ||
