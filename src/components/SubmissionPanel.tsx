@@ -1,11 +1,22 @@
 'use client';
 
-import { useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type CSSProperties, type FormEvent, useEffect } from 'react';
 import {
   validateSubmissionInput,
   type SubmissionRecord,
   type SubmissionStatus
 } from '../lib/governance';
+import {
+  collection,
+  doc,
+  getDocs,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where
+} from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 interface PersonOption {
   personId: string;
@@ -106,6 +117,34 @@ export default function SubmissionPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!currentUserUid) return;
+    let active = true;
+
+    async function loadSubmissions() {
+      try {
+        const colRef = collection(db, 'submission_queue');
+        const q = isAdmin
+          ? query(colRef, orderBy('submittedAt', 'desc'))
+          : query(colRef, where('submittedByUid', '==', currentUserUid));
+        const snap = await getDocs(q);
+        const rows = snap.docs.map((d) => d.data() as SubmissionRecord);
+        rows.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+        if (active) setSubmissions(rows);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Gre?ka pri u?itavanju prijedloga iz baze.');
+        }
+      }
+    }
+
+    loadSubmissions();
+    return () => {
+      active = false;
+    };
+  }, [currentUserUid, isAdmin]);
+
+
   const personNameMap = new Map(persons.map((p) => [p.personId, p.displayName]));
 
   function formatTarget(item: SubmissionRecord): string {
@@ -177,7 +216,20 @@ export default function SubmissionPanel({
       createdAt: new Date().toISOString()
     };
 
-    setSubmissions((prev) => [newRecord, ...prev]);
+    const cleanRecord: Record<string, unknown> = {
+      ...newRecord,
+      submittedAt: newRecord.submittedAt || new Date().toISOString()
+    };
+    if (cleanRecord.proposedPersonName === undefined) delete cleanRecord.proposedPersonName;
+    if (cleanRecord.fileRef === undefined) delete cleanRecord.fileRef;
+
+    try {
+      await setDoc(doc(db, 'submission_queue', newRecord.submissionId), cleanRecord);
+      setSubmissions((prev) => [cleanRecord as SubmissionRecord, ...prev]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upis prijedloga u Firestore nije uspio.');
+      return;
+    }
     setSelectedFile(null);
     setFileName('');
     setDescription('');
@@ -185,8 +237,19 @@ export default function SubmissionPanel({
     setNotice('Prijedlog i prilog su poslani i čekaju odobrenje administratora (status: pending).');
   }
 
-  function handleReview(submissionId: string, decision: 'approved' | 'rejected') {
+  async function handleReview(submissionId: string, decision: 'approved' | 'rejected') {
     if (!isAdmin) return;
+    const reviewedAt = new Date().toISOString();
+    try {
+      await updateDoc(doc(db, 'submission_queue', submissionId), {
+        status: decision,
+        reviewedByUid: currentUserUid,
+        reviewedAt
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'A?uriranje statusa u Firestore nije uspjelo.');
+      return;
+    }
     setSubmissions((prev) =>
       prev.map((item) =>
         item.submissionId === submissionId
