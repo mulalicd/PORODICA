@@ -6,6 +6,7 @@ const {
 const {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   setDoc,
@@ -110,16 +111,30 @@ test('owner can list owned relationships', async () => {
   expect(relationships.size).toBe(1);
 });
 
-test('unauthorized living-person list is rejected', async () => {
+test('unauthorized users cannot list or read another owner\'s living persons', async () => {
   await seed();
+  const other = dbFor('other-1');
   await assertFails(
     getDocs(
       query(
-        collection(dbFor('other-1'), 'persons'),
+        collection(other, 'persons'),
+        where('ownerUid', '==', 'owner-1'),
+        where('living', '==', true),
+        where('name', '>=', '')
+      )
+    )
+  );
+  await assertFails(getDoc(doc(other, 'persons', 'living-1')));
+
+  const ownEmptyResult = await assertSucceeds(
+    getDocs(
+      query(
+        collection(other, 'persons'),
         where('ownerUid', '==', 'other-1'),
         where('living', '==', true),
         where('name', '>=', '')
       )
     )
   );
+  expect(ownEmptyResult.empty).toBe(true);
 });
