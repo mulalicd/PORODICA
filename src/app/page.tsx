@@ -69,7 +69,18 @@ export default function Home() {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (currentUser) => setUser(currentUser));
+    return onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      if (currentUser) {
+        const savedMode = sessionStorage.getItem('roots_demo_mode');
+        if (savedMode === 'owner' || savedMode === 'unauthorized') {
+          setMode(savedMode);
+        }
+        void refreshData(currentUser);
+      } else {
+        setMode('unauthorized');
+      }
+    });
   }, []);
 
   async function refreshData(activeUser: User): Promise<void> {
@@ -87,6 +98,7 @@ export default function Home() {
     try {
       const credential = await signInAnonymously(auth);
       const nextMode = asOwner ? 'owner' : 'unauthorized';
+      sessionStorage.setItem('roots_demo_mode', nextMode);
       setMode(nextMode);
       setUser(credential.user);
       await refreshData(credential.user);
@@ -98,6 +110,7 @@ export default function Home() {
   async function signOutDemo(): Promise<void> {
     await signOut(auth);
     setUser(null);
+    sessionStorage.removeItem('roots_demo_mode');
     setMode('unauthorized');
     setScope(emptyScope);
     setResults([]);
