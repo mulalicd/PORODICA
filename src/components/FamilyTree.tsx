@@ -1,9 +1,17 @@
 'use client';
 
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 
 type TreeRecord = Record<string, unknown>;
 type EvidenceFilter = 'all' | 'sourced' | 'unconfirmed';
+
+interface MediaItem {
+  relativePath: string;
+  fileName: string;
+  category: string;
+  extension: string;
+  sizeBytes: number;
+}
 
 export interface FamilyTreeProps {
   persons: TreeRecord[];
@@ -377,6 +385,26 @@ export default function FamilyTree({
   const [query, setQuery] = useState('');
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+
+  useEffect(() => {
+    if (!selectedPersonId) {
+      setMediaItems([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/local-media?personId=${encodeURIComponent(selectedPersonId)}`)
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((data) => {
+        if (active) setMediaItems(Array.isArray(data.items) ? data.items : []);
+      })
+      .catch(() => {
+        if (active) setMediaItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPersonId]);
 
   const personsById = useMemo(
     () => new Map(persons.map((person) => [personId(person), person])),
@@ -507,7 +535,7 @@ export default function FamilyTree({
             </button>
           </div>
           <span style={metaTextStyle}>
-            Showing {visibleCount}/{persons.length} persons · {filteredRelationships.length}/{relationships.length} relationships
+            Showing {visibleCount}/{persons.length} persons Ã‚Â· {filteredRelationships.length}/{relationships.length} relationships
           </span>
         </div>
 
@@ -608,7 +636,7 @@ export default function FamilyTree({
                       >
                         {fromName}
                       </button>{' '}
-                      ({fromId}) →{' '}
+                      ({fromId}) Ã¢â€ â€™{' '}
                       <button
                         type="button"
                         onClick={() => setSelectedPersonId(toId)}
@@ -689,7 +717,7 @@ export default function FamilyTree({
                     const fromId = fromPerson(rel);
                     const toId = toPerson(rel);
                     const otherId = fromId === selectedPersonId ? toId : fromId;
-                    const directionLabel = fromId === selectedPersonId ? 'Outgoing →' : '← Incoming';
+                    const directionLabel = fromId === selectedPersonId ? 'Outgoing Ã¢â€ â€™' : 'Ã¢â€ Â Incoming';
                     const type = text(rel.relationshipType) || text(rel.role) || 'relationship';
                     return (
                       <li key={id} style={cardStyle}>
@@ -710,6 +738,50 @@ export default function FamilyTree({
               )}
             </div>
 
+            <div style={generationGroupStyle}>
+              <h4 style={{ margin: 0 }}>Documents & Photos ({mediaItems.length})</h4>
+              {mediaItems.length === 0 ? (
+                <p style={{ margin: 0, ...metaTextStyle }}>No local archive files linked.</p>
+              ) : (
+                <ul style={relListStyle}>
+                  {mediaItems.map((item) => {
+                    const url = `/api/local-media?file=${encodeURIComponent(item.relativePath)}`;
+                    const isImage = ['.jpg', '.jpeg', '.png', '.gif'].includes(item.extension);
+                    return (
+                      <li key={item.relativePath} style={cardStyle}>
+                        <div style={badgeRowStyle}>
+                          <span style={badgeNeutral}>{item.category}</span>
+                          <span style={metaTextStyle}>{item.extension}</span>
+                        </div>
+                        {isImage && (
+                          <a href={url} target="_blank" rel="noreferrer">
+                            <img
+                              src={url}
+                              alt={item.fileName}
+                              style={{
+                                width: '100%',
+                                maxHeight: '220px',
+                                objectFit: 'cover',
+                                borderRadius: '0.375rem',
+                                border: '1px solid #cbd5e1'
+                              }}
+                            />
+                          </a>
+                        )}
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: '0.85rem', color: '#1d4ed8', textDecoration: 'underline', wordBreak: 'break-word' }}
+                        >
+                          {item.fileName}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
             <div style={generationGroupStyle}>
               <h4 style={{ margin: 0 }}>Evidence & Claims ({selectedEvidence.length})</h4>
               {selectedEvidence.length === 0 ? (
