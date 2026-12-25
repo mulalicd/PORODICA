@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   onAuthStateChanged,
   signInAnonymously,
+  signInWithEmailAndPassword,
   signOut,
   type User
 } from 'firebase/auth';
@@ -97,7 +98,13 @@ export default function Home() {
 
   async function demoSignIn(asOwner: boolean): Promise<void> {
     try {
-      const credential = await signInAnonymously(auth);
+      const credential = asOwner
+        ? await signInWithEmailAndPassword(
+            auth,
+            process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'admin@roots.local',
+            process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'RootsAdmin2026!'
+          )
+        : await signInAnonymously(auth);
       const nextMode = asOwner ? 'owner' : 'unauthorized';
       sessionStorage.setItem('roots_demo_mode', nextMode);
       setMode(nextMode);
