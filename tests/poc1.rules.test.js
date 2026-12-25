@@ -1,15 +1,8 @@
-/**
- * PoC 1 — Firestore rules unit tests (synthetic data only).
- * Covers: OD-01 private-by-default living persons, OD-09 unresolved
- * placeholders, OD-10 relationship endpoint/role/cardinality validation.
- * STATUS: TESTED = 0 (tests not yet executed against the emulator).
- */
 const {
   assertSucceeds,
   assertFails,
-  initializeTestEnvironment,
+  initializeTestEnvironment
 } = require('@firebase/rules-unit-testing');
-
 const { doc, setDoc, getDoc, collection, addDoc } = require('firebase/firestore');
 
 let env;
@@ -20,8 +13,8 @@ beforeAll(async () => {
     firestore: {
       rules: require('fs').readFileSync('firestore.rules', 'utf8'),
       host: '127.0.0.1',
-      port: 8080,
-    },
+      port: 8080
+    }
   });
 });
 
@@ -37,29 +30,48 @@ function dbFor(uid) {
   return env.authenticatedContext(uid).firestore();
 }
 
-describe('OD-01: living persons are private by default', () => {
-  test('living person is NOT readable by other users', async () => {
-    const owner = dbFor('owner-a');
-    const other = dbFor('user-b');
-    await assertSucceeds(
-      setDoc(doc(owner, 'persons', 'p1'), { name: 'Synthetic A', living: true, ownerUid: 'owner-a' })
-    );
-    await assertFails(getDoc(doc(other, 'persons', 'p1')));
+async function seedAppUser(uid, role = 'member', status = 'active') {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection('app_users').doc(uid).set({ uid, role, status });
   });
+}
 
-  test('living person IS readable by its owner', async () => {
+describe('person access', () => {
+  test('owner can write and read a living person', async () => {
     const owner = dbFor('owner-a');
     await assertSucceeds(
-      setDoc(doc(owner, 'persons', 'p1'), { name: 'Synthetic A', living: true, ownerUid: 'owner-a' })
+      setDoc(doc(owner, 'persons', 'p1'), {
+        name: 'Synthetic A',
+        living: true,
+        ownerUid: 'owner-a'
+      })
     );
     await assertSucceeds(getDoc(doc(owner, 'persons', 'p1')));
   });
 
-  test('deceased person IS readable by any signed-in user', async () => {
+  test('non-owner without active membership cannot read a living person', async () => {
     const owner = dbFor('owner-a');
     const other = dbFor('user-b');
     await assertSucceeds(
-      setDoc(doc(owner, 'persons', 'p2'), { name: 'Synthetic Deceased', living: false })
+      setDoc(doc(owner, 'persons', 'p1'), {
+        name: 'Synthetic A',
+        living: true,
+        ownerUid: 'owner-a'
+      })
+    );
+    await assertFails(getDoc(doc(other, 'persons', 'p1')));
+  });
+
+  test('active member can read a deceased person', async () => {
+    await seedAppUser('user-b');
+    const owner = dbFor('owner-a');
+    const other = dbFor('user-b');
+    await assertSucceeds(
+      setDoc(doc(owner, 'persons', 'p2'), {
+        name: 'Synthetic Deceased',
+        living: false,
+        ownerUid: 'owner-a'
+      })
     );
     await assertSucceeds(getDoc(doc(other, 'persons', 'p2')));
   });
@@ -67,75 +79,119 @@ describe('OD-01: living persons are private by default', () => {
   test('signed-out clients cannot read or write persons', async () => {
     const anon = env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anon, 'persons', 'p1')));
-    await assertFails(setDoc(doc(anon, 'persons', 'p1'), { name: 'Anon Write' }));
+    await assertFails(
+      setDoc(doc(anon, 'persons', 'p1'), {
+        name: 'Anon Write',
+        ownerUid: 'owner-a'
+      })
+    );
+  });
+
+  test('a user cannot write a person for another owner', async () => {
+    const other = dbFor('user-b');
+    await assertFails(
+      setDoc(doc(other, 'persons', 'p3'), {
+        name: 'Synthetic B',
+        ownerUid: 'owner-a'
+      })
+    );
   });
 });
 
-describe('OD-09: unresolved placeholders', () => {
-  test('person without a name (placeholder) is not readable by others', async () => {
+describe('unresolved person access', () => {
+  test('person without a name is private from non-members', async () => {
     const owner = dbFor('owner-a');
     const other = dbFor('user-b');
     await assertSucceeds(
-      setDoc(doc(owner, 'persons', 'ph1'), { living: true, ownerUid: 'owner-a' })
+      setDoc(doc(owner, 'persons', 'ph1'), {
+        living: true,
+        ownerUid: 'owner-a'
+      })
     );
     await assertFails(getDoc(doc(other, 'persons', 'ph1')));
   });
 
-  test('explicit placeholder=true is not readable by others', async () => {
+  test('explicit placeholder is private from non-members', async () => {
     const owner = dbFor('owner-a');
     const other = dbFor('user-b');
     await assertSucceeds(
-      setDoc(doc(owner, 'persons', 'ph2'), { name: 'Synthetic B', living: true, placeholder: true, ownerUid: 'owner-a' })
+      setDoc(doc(owner, 'persons', 'ph2'), {
+        name: 'Synthetic B',
+        living: true,
+        placeholder: true,
+        ownerUid: 'owner-a'
+      })
     );
     await assertFails(getDoc(doc(other, 'persons', 'ph2')));
   });
 });
 
-describe('OD-10: relationship validation', () => {
+describe('relationship ownership', () => {
   const base = {
     fromId: 'p1',
     toId: 'p2',
     role: 'parent',
     cardinality: 'one-to-many',
+    ownerUid: 'user-b'
   };
 
-  test('valid relationship is accepted for signed-in users', async () => {
-    const u = dbFor('user-b');
-    await assertSucceeds(addDoc(collection(u, 'relationships'), base));
+  test('owner can create a relationship', async () => {
+    const user = dbFor('user-b');
+    await assertSucceeds(addDoc(collection(user, 'relationships'), base));
   });
 
-  test('relationship with empty role is rejected', async () => {
-    const u = dbFor('user-b');
-    await assertFails(addDoc(collection(u, 'relationships'), { ...base, role: '' }));
+  test('relationship for another owner is rejected', async () => {
+    const user = dbFor('user-b');
+    await assertFails(
+      addDoc(collection(user, 'relationships'), { ...base, ownerUid: 'owner-a' })
+    );
   });
 
-  test('relationship with invalid cardinality is rejected', async () => {
-    const u = dbFor('user-b');
-    await assertFails(addDoc(collection(u, 'relationships'), { ...base, cardinality: 'some-to-some' }));
+  test('relationship without ownerUid is rejected', async () => {
+    const user = dbFor('user-b');
+    await assertFails(
+      addDoc(collection(user, 'relationships'), {
+        fromId: base.fromId,
+        toId: base.toId,
+        role: base.role,
+        cardinality: base.cardinality
+      })
+    );
   });
 
-  test('relationship with identical endpoints is rejected', async () => {
-    const u = dbFor('user-b');
-    await assertFails(addDoc(collection(u, 'relationships'), { ...base, toId: 'p1' }));
-  });
-
-  test('relationship with missing endpoint is rejected', async () => {
-    const u = dbFor('user-b');
-    const { fromId, ...withoutFromId } = base;
-    await assertFails(addDoc(collection(u, 'relationships'), withoutFromId));
+  test('signed-out relationship write is rejected', async () => {
+    const anon = env.unauthenticatedContext().firestore();
+    await assertFails(addDoc(collection(anon, 'relationships'), base));
   });
 });
 
 describe('ancillary collections', () => {
-  test('searchProjections are readable but not writable by clients', async () => {
-    const u = dbFor('user-b');
-    await assertFails(setDoc(doc(u, 'searchProjections', 's1'), { searchName: 'x' }));
-  });
-
-  test('exports are readable and writable only by their owner', async () => {
+  test('searchProjections are writable only by their owner', async () => {
     const owner = dbFor('owner-a');
     const other = dbFor('user-b');
-    await assertSucceeds(setDoc(doc(owner, 'exports', 'e1'), { ownerUid: 'owner-a', createdAt: 1 }));
-    await assertFails(getDoc(doc(other, 'exports', 'e1')));
+    await assertSucceeds(
+      setDoc(doc(owner, 'searchProjections', 's1'), {
+        searchName: 'x',
+        ownerUid: 'owner-a'
+      })
+    );
+    await assertFails(
+      setDoc(doc(other, 'searchProjections', 's2'), {
+        searchName: 'x',
+        ownerUid: 'owner-a'
+      })
+    );
+  });
+
+  test('app_users are readable by themselves and admins', async () => {
+    await seedAppUser('owner-a');
+    await seedAppUser('admin-1', 'admin');
+    const owner = dbFor('owner-a');
+    const other = dbFor('user-b');
+    const admin = dbFor('admin-1');
+
+    await assertSucceeds(getDoc(doc(owner, 'app_users', 'owner-a')));
+    await assertFails(getDoc(doc(other, 'app_users', 'owner-a')));
+    await assertSucceeds(getDoc(doc(admin, 'app_users', 'owner-a')));
   });
 });

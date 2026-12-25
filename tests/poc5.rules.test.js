@@ -32,10 +32,17 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await env.clearFirestore();
+  await seedAppUser('owner-1');
 });
 
 function dbFor(uid) {
   return env.authenticatedContext(uid).firestore();
+}
+
+async function seedAppUser(uid, role = 'member', status = 'active') {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection('app_users').doc(uid).set({ uid, role, status });
+  });
 }
 
 async function seedEvidence() {
@@ -88,7 +95,7 @@ test('other users cannot read or list another owner evidence', async () => {
   expect(ownEmptyResult.empty).toBe(true);
 });
 
-test('evidence rules reject invalid records and ownership spoofing', async () => {
+test('evidence rules reject missing ownership and ownership spoofing', async () => {
   const owner = dbFor('owner-1');
   const other = dbFor('other-1');
 
@@ -96,7 +103,7 @@ test('evidence rules reject invalid records and ownership spoofing', async () =>
     setDoc(doc(owner, 'evidence', 'invalid'), {
       evidenceId: 'invalid',
       kind: 'primary_source',
-      ownerUid: 'owner-1'
+      reference: 'synthetic-source-1'
     })
   );
   await assertFails(
