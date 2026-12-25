@@ -41,3 +41,15 @@ npm test                 # boots the emulator, runs Jest, shuts it down
 The project ID is the demo alias `demo-roots-poc` (`.firebaserc`); it never
 connects to a real Firebase project. `firebase.json` enables
 `singleProjectMode` so tests cannot touch production resources.
+
+## PoC 2 — model and search projections
+
+Run the synthetic PoC 2 model tests with:
+
+```bash
+npm run test:poc2
+```
+
+Local result: **8/8 Jest tests passed** using `ts-jest`. The full `npm test`
+command also runs PoC 1 through the Firestore Emulator and therefore requires
+Java and the Firebase emulator runtime.
