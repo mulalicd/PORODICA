@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   setDoc,
@@ -21,7 +22,10 @@ function requireOwner(ownerUid: string): void {
   }
 }
 
-async function syncProjections(personIds: string[]): Promise<void> {
+async function syncProjections(
+  personIds: string[],
+  required = false
+): Promise<void> {
   const user = auth.currentUser;
   if (!user) {
     throw new Error('Sign-in required');
@@ -38,6 +42,10 @@ async function syncProjections(personIds: string[]): Promise<void> {
   if (!response.ok) {
     throw new Error(await response.text());
   }
+  const result = (await response.json()) as { missing?: string[] };
+  if (required && result.missing && result.missing.length > 0) {
+    throw new Error(`Person not found after setDoc: ${result.missing.join(', ')}`);
+  }
 }
 
 export async function writePerson(
@@ -47,8 +55,13 @@ export async function writePerson(
   requireOwner(ownerUid);
   const record = personToFirestore(input, ownerUid);
   const personId = record.personId as string;
-  await setDoc(doc(db, 'persons', personId), withoutUndefined(record));
-  await syncProjections([personId]);
+  const personRef = doc(db, 'persons', personId);
+  await setDoc(personRef, withoutUndefined(record));
+  const confirmation = await getDoc(personRef);
+  if (!confirmation.exists()) {
+    throw new Error('Person not found after setDoc');
+  }
+  await syncProjections([personRef.id], true);
 }
 
 export async function writeRelationship(
@@ -58,29 +71,49 @@ export async function writeRelationship(
   requireOwner(ownerUid);
   const record = relationshipToFirestore(input);
   const relationshipId = record.relationshipId as string;
+  const relationshipRef = doc(db, 'relationships', relationshipId);
   await setDoc(
-    doc(db, 'relationships', relationshipId),
+    relationshipRef,
     withoutUndefined({ ...record, ownerUid })
   );
-  await syncProjections([
-    record.fromPersonId as string,
-    record.toPersonId as string
-  ]);
+  await syncProjections(
+    [
+      record.fromPersonId as string,
+      record.toPersonId as string
+    ],
+    false
+  );
 }
 
 export async function listPersons(
   ownerUid: string
 ): Promise<Array<Record<string, unknown>>> {
-  const snapshot = await getDocs(
-    query(collection(db, 'persons'), where('ownerUid', '==', ownerUid))
-  );
-  return snapshot.docs.map((document) => document.data());
+  const [living, deceased] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'persons'),
+        where('ownerUid', '==', ownerUid),
+        where('living', '==', true),
+        where('name', '>=', '')
+      )
+    ),
+    getDocs(
+      query(
+        collection(db, 'persons'),
+        where('ownerUid', '==', ownerUid),
+        where('living', '==', false)
+      )
+    )
+  ]);
+  return [...living.docs, ...deceased.docs].map((document) => document.data());
 }
 
-export async function listRelationships(): Promise<
-  Array<Record<string, unknown>>
-> {
-  const snapshot = await getDocs(collection(db, 'relationships'));
+export async function listRelationships(
+  ownerUid: string
+): Promise<Array<Record<string, unknown>>> {
+  const snapshot = await getDocs(
+    query(collection(db, 'relationships'), where('ownerUid', '==', ownerUid))
+  );
   return snapshot.docs.map((document) => document.data());
 }
 
@@ -118,7 +151,7 @@ export async function getExportScope(
 ): Promise<CanonicalScope> {
   const [persons, relationships, searchProjections] = await Promise.all([
     listPersons(ownerUid),
-    listRelationships(),
+    listRelationships(ownerUid),
     listSearchProjections()
   ]);
   return {
