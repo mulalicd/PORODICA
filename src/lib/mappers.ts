@@ -11,18 +11,36 @@ export interface ProjectionPersonInput {
   branchScope: string;
 }
 
+export function withoutUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item === undefined ? null : withoutUndefined(item)
+    ) as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      if (nested !== undefined) {
+        result[key] = withoutUndefined(nested);
+      }
+    }
+    return result as T;
+  }
+  return value;
+}
+
 export function personToFirestore(
   input: unknown,
   ownerUid: string
 ): Record<string, unknown> {
   const person = personSchema.parse(input);
-  return {
+  return withoutUndefined({
     ...person,
     name: person.displayName ?? '',
     living: person.isLiving,
     ownerUid,
     placeholder: person.recordKind === 'placeholder'
-  };
+  });
 }
 
 export function personFromFirestore(
@@ -71,12 +89,12 @@ export function relationshipToFirestore(
   input: unknown
 ): Record<string, unknown> {
   const relationship = relationshipSchema.parse(input);
-  return {
+  return withoutUndefined({
     ...relationship,
     fromId: relationship.fromPersonId,
     toId: relationship.toPersonId,
     cardinality: cardinalityToRules(relationship.cardinalityRule)
-  };
+  });
 }
 
 export function relationshipFromFirestore(

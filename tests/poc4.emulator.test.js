@@ -103,3 +103,33 @@ test('allows owner export scope and rejects unauthorized private scope', () => {
   expect(() => assertScopeOwner(scope, 'owner-1')).not.toThrow();
   expect(() => assertScopeOwner(scope, 'other-1')).toThrow('Forbidden');
 });
+
+test('does not return undefined fields for an unresolved placeholder', () => {
+  const mapped = personToFirestore(
+    {
+      personId: 'person-3',
+      recordKind: 'placeholder',
+      placeholderStatus: 'unresolved',
+      isLiving: true,
+      visibility: 'private',
+      displayName: undefined
+    },
+    'owner-1'
+  );
+  const containsUndefined = (value) => {
+    if (value === undefined) {
+      return true;
+    }
+    if (Array.isArray(value)) {
+      return value.some(containsUndefined);
+    }
+    if (value !== null && typeof value === 'object') {
+      return Object.values(value).some(containsUndefined);
+    }
+    return false;
+  };
+
+  expect(mapped).not.toHaveProperty('displayName');
+  expect(mapped.name).toBe('');
+  expect(containsUndefined(mapped)).toBe(false);
+});

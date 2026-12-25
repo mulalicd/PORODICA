@@ -7,7 +7,11 @@ import {
   where
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { personToFirestore, relationshipToFirestore } from './mappers';
+import {
+  personToFirestore,
+  relationshipToFirestore,
+  withoutUndefined
+} from './mappers';
 import type { CanonicalScope } from '../export/bundle';
 
 function requireOwner(ownerUid: string): void {
@@ -43,7 +47,7 @@ export async function writePerson(
   requireOwner(ownerUid);
   const record = personToFirestore(input, ownerUid);
   const personId = record.personId as string;
-  await setDoc(doc(db, 'persons', personId), record);
+  await setDoc(doc(db, 'persons', personId), withoutUndefined(record));
   await syncProjections([personId]);
 }
 
@@ -54,10 +58,10 @@ export async function writeRelationship(
   requireOwner(ownerUid);
   const record = relationshipToFirestore(input);
   const relationshipId = record.relationshipId as string;
-  await setDoc(doc(db, 'relationships', relationshipId), {
-    ...record,
-    ownerUid
-  });
+  await setDoc(
+    doc(db, 'relationships', relationshipId),
+    withoutUndefined({ ...record, ownerUid })
+  );
   await syncProjections([
     record.fromPersonId as string,
     record.toPersonId as string
