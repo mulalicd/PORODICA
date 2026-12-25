@@ -14,22 +14,31 @@
     "test:poc4:rules": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc4.rules.test.js\"",
     "test:poc5": "jest --runInBand tests/poc5.evidence.test.js",
     "test:poc5:rules": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc5.rules.test.js\"",
-    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules && npm run test:poc5 && npm run test:poc5:rules"
+    "test:poc6": "jest --runInBand tests/poc6.atlas.test.js",
+    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules && npm run test:poc5 && npm run test:poc5:rules && npm run test:poc6"
   },
   "dependencies": {
+    "elkjs": "0.12.2",
+    "embla-carousel": "8.6.0",
+    "embla-carousel-autoplay": "8.6.0",
+    "embla-carousel-react": "8.6.0",
     "firebase-admin": "^12.7.0",
+    "jspdf": "4.2.1",
     "jszip": "^3.10.1",
+    "modern-screenshot": "4.7.0",
     "next": "^14.2.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "reactflow": "11.11.4",
     "server-only": "^0.0.1",
+    "yet-another-react-lightbox": "3.33.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "@firebase/rules-unit-testing": "^3.0.4",
     "cross-env": "^7.0.3",
     "firebase": "^10.14.1",
     "firebase-tools": "^13.29.1",

@@ -1,5 +1,6 @@
 'use client';
 import SubmissionPanel from '../components/SubmissionPanel';
+import AtlasHome from '../components/atlas/AtlasHome';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -9,7 +10,6 @@ import {
   signOut,
   type User
 } from 'firebase/auth';
-import FamilyTree from '../components/FamilyTree';
 import { auth } from '../lib/firebase';
 import {
   getExportScope,
@@ -294,243 +294,40 @@ export default function Home() {
     }
   }
 
+  const submissionPanel = (
+    <SubmissionPanel
+      persons={scope.persons.map((p) => ({
+        personId: String(p.personId ?? ''),
+        displayName: String(p.displayName ?? p.name ?? p.personId ?? '')
+      }))}
+      currentUserUid={user?.uid ?? ''}
+      isAdmin={mode === 'owner'}
+      onPromoted={() => { if (user) void refreshData(user); }}
+    />
+  );
+
   return (
-    <main style={{ fontFamily: 'sans-serif', maxWidth: '60rem', margin: '0 auto', padding: '1rem' }}>
-      <h1>ROOTS synthetic family tree</h1>
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <button onClick={demoSignInAsViewer}>Sign in as Unauthorized Viewer</button>
-        <button onClick={signOutDemo} disabled={!user}>Sign out</button>
-      </div>
-      <section aria-label="Admin sign in">
-        <h2>Admin sign in</h2>
-        <form onSubmit={signInAsAdmin} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <input
-            aria-label="Admin email"
-            type="email"
-            autoComplete="email"
-            placeholder="Admin email"
-            value={adminEmail}
-            onChange={(event) => setAdminEmail(event.target.value)}
-            required
-          />
-          <input
-            aria-label="Admin password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="Admin password"
-            value={adminPassword}
-            onChange={(event) => setAdminPassword(event.target.value)}
-            required
-          />
-          <button type="submit">Sign in as Owner</button>
-        </form>
-      </section>
-      <p>{user ? `Signed in: ${user.uid} (${mode})` : 'Not signed in'}</p>
-      {message && <p role="alert">{message}</p>}
-
-      <section>
-        <h2>Add synthetic person</h2>
-        <form onSubmit={addPerson} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <label>
-            Display name
-            <input name="displayName" type="text" />
-          </label>
-          <label>
-            <input name="isLiving" type="checkbox" defaultChecked /> isLiving
-          </label>
-          <label>
-            <input name="placeholder" type="checkbox" /> unresolved placeholder
-          </label>
-          <button type="submit" disabled={!user || mode !== 'owner'}>Add person</button>
-        </form>
-      </section>
-
-      <section>
-        <h2>Add directed relationship</h2>
-        <form onSubmit={addRelationship} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <input name="fromPersonId" placeholder="fromPersonId" required />
-          <input name="toPersonId" placeholder="toPersonId" required />
-          <select name="direction" defaultValue="parent_to_child">
-            <option value="parent_to_child">parent_to_child</option>
-            <option value="child_to_parent">child_to_parent</option>
-          </select>
-          <input name="role" defaultValue="parent" required />
-          <input name="relationshipType" defaultValue="biological" required />
-          <select name="cardinality" defaultValue="one-to-one">
-            <option value="one-to-one">one-to-one</option>
-            <option value="one-to-many">one-to-many</option>
-            <option value="many-to-many">many-to-many</option>
-          </select>
-          <button type="submit" disabled={!user || mode !== 'owner'}>Add relationship</button>
-        </form>
-      </section>
-
-      <section>
-        <h2>Add evidence</h2>
-        <form onSubmit={addEvidence} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <label>
-            Evidence type
-            <select name="kind" defaultValue="primary_source">
-              <option value="primary_source">Primary source</option>
-              <option value="record">Record</option>
-              <option value="unconfirmed_claim">Unconfirmed claim</option>
-            </select>
-          </label>
-          <label>
-            Title
-            <input name="title" type="text" />
-          </label>
-          <label>
-            Description
-            <textarea name="description" rows={3} />
-          </label>
-          <label>
-            Reference / claim / record reference
-            <input name="reference" type="text" />
-          </label>
-          <label>
-            Person
-            <select name="personId" defaultValue="">
-              <option value="">No person</option>
-              {scope.persons.map((person, index) => (
-                <option
-                  key={String(person.personId ?? index)}
-                  value={String(person.personId ?? '')}
-                >
-                  {personOptionLabel(person)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Relationship
-            <select name="relationshipId" defaultValue="">
-              <option value="">No relationship</option>
-              {scope.relationships.map((relationship, index) => (
-                <option
-                  key={String(relationship.relationshipId ?? index)}
-                  value={String(relationship.relationshipId ?? '')}
-                >
-                  {relationshipOptionLabel(relationship)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" disabled={!user || mode !== 'owner'}>
-            Add evidence
-          </button>
-        </form>
-      </section>
-
-      <section>
-        <h2>Evidence</h2>
-        {scope.evidence.length === 0 ? (
-          <p>No synthetic evidence.</p>
-        ) : (
-          <ul style={{ display: 'grid', gap: '0.5rem', padding: 0, listStyle: 'none' }}>
-            {scope.evidence.map((evidence, index) => {
-              const unconfirmed = evidence.kind === 'unconfirmed_claim';
-              const primary = evidence.kind === 'primary_source';
-              const badge = unconfirmed
-                ? 'Unconfirmed claim'
-                : primary
-                  ? 'Primary source'
-                  : 'Record';
-              const background = unconfirmed
-                ? '#fff4ce'
-                : primary
-                  ? '#dcfce7'
-                  : '#e2e8f0';
-              const link = recordText(evidence, 'subjectPersonId')
-                ? `Person: ${recordText(evidence, 'subjectPersonId')}`
-                : `Relationship: ${recordText(evidence, 'subjectRelationshipId') || 'unknown'}`;
-              return (
-                <li
-                  key={String(evidence.evidenceId ?? index)}
-                  style={{
-                    display: 'grid',
-                    gap: '0.25rem',
-                    padding: '0.5rem',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '0.25rem'
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <strong>{evidenceTitle(evidence)}</strong>
-                    <span style={{ padding: '0.1rem 0.4rem', borderRadius: '0.25rem', background }}>
-                      {badge}
-                    </span>
-                  </div>
-                  <span>
-                    {recordText(evidence, 'description', 'claim', 'reference', 'recordReference')}
-                  </span>
-                  <small>
-                    {recordText(evidence, 'evidenceId')} · {link}
-                  </small>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <FamilyTree
-        persons={scope.persons}
-        relationships={scope.relationships}
-        evidence={scope.evidence}
-      />
-      <SubmissionPanel
-        persons={scope.persons.map((p) => ({
-          personId: String(p.personId ?? ''),
-          displayName: String(p.displayName ?? p.name ?? p.personId ?? '')
-        }))}
-        currentUserUid={user?.uid ?? ''}
-        isAdmin={mode === 'owner'}
-        onPromoted={() => { if (user) void refreshData(user); }}
-      />
-
-      <section>
-        <h2>Search</h2>
-        <form onSubmit={runSearch} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <label htmlFor="person-search" style={{ display: 'block', marginBottom: '0.5rem' }}>
-            Search synthetic people
-          </label>
-          <input
-            id="person-search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <button type="submit" disabled={!user}>Search</button>
-        </form>
-        <ul style={{ marginTop: '0.75rem' }}>
-          {results.map((projection, index) => (
-            <li key={String(projection.projectionId ?? index)}>
-              {String(projection.normalizedName ?? projection.entityId ?? 'projection')} —{' '}
-              {String(projection.privacyClass ?? 'private')}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section>
-        <h2>Export</h2>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => downloadExport('bundle')} disabled={!user || mode !== 'owner'}>
-            Download Lossless JSON Bundle
-          </button>
-          <button type="button" onClick={() => downloadExport('gedcom')} disabled={!user || mode !== 'owner'}>
-            Download GEDCOM + loss-report.json
-          </button>
-        </div>
-      </section>
-
-      <section>
-        <h2>Canonical scope counts</h2>
-        <p>
-          Persons: {scope.persons.length}; relationships: {scope.relationships.length};
-          evidence: {scope.evidence.length}; projections: {scope.searchProjections.length}
-        </p>
-      </section>
-    </main>
+    <AtlasHome
+      scope={scope}
+      user={user}
+      mode={mode}
+      message={message}
+      adminEmail={adminEmail}
+      adminPassword={adminPassword}
+      setAdminEmail={setAdminEmail}
+      setAdminPassword={setAdminPassword}
+      query={query}
+      setQuery={setQuery}
+      results={results}
+      submissionPanel={submissionPanel}
+      onSignInAsAdmin={signInAsAdmin}
+      onDemoViewer={demoSignInAsViewer}
+      onSignOut={signOutDemo}
+      onAddPerson={addPerson}
+      onAddRelationship={addRelationship}
+      onAddEvidence={addEvidence}
+      onSearch={runSearch}
+      onDownloadExport={downloadExport}
+    />
   );
 }
