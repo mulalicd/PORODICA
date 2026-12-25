@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 type TreeRecord = Record<string, unknown>;
 type EvidenceFilter = 'all' | 'sourced' | 'unconfirmed';
 type ViewMode = 'graph' | 'cards';
+type PrivacyFilter = 'all' | 'private' | 'public';
+type StatusFilter = 'all' | 'living' | 'deceased';
 
 interface MediaItem {
   relativePath: string;
@@ -32,19 +34,19 @@ const controlsStyle: CSSProperties = {
   alignItems: 'center',
   justifyContent: 'space-between',
   padding: '0.75rem',
-  border: '1px solid #cbd5e1',
-  borderRadius: '0.5rem',
-  background: '#f8fafc'
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.75rem',
+  background: '#F8F5F0'
 };
 
 const searchInputStyle: CSSProperties = {
   flex: '1 1 240px',
   minWidth: '200px',
   padding: '0.45rem 0.65rem',
-  border: '1px solid #94a3b8',
-  borderRadius: '0.375rem',
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.5rem',
   fontSize: '0.9rem',
-  background: '#ffffff'
+  background: '#FCFBF9'
 };
 
 const filterGroupStyle: CSSProperties = {
@@ -56,9 +58,9 @@ const filterGroupStyle: CSSProperties = {
 const filterButtonBase: CSSProperties = {
   padding: '0.4rem 0.7rem',
   borderRadius: '999px',
-  border: '1px solid #cbd5e1',
-  background: '#ffffff',
-  color: '#334155',
+  border: '1px solid #E6E0D6',
+  background: '#FCFBF9',
+  color: '#5C5852',
   fontSize: '0.8rem',
   fontWeight: 500,
   cursor: 'pointer'
@@ -66,16 +68,16 @@ const filterButtonBase: CSSProperties = {
 
 const filterButtonActive: CSSProperties = {
   ...filterButtonBase,
-  background: '#0f172a',
-  borderColor: '#0f172a',
-  color: '#ffffff'
+  background: '#2C4035',
+  borderColor: '#2C4035',
+  color: '#FCFBF9'
 };
 
 const graphWrapperStyle: CSSProperties = {
   overflowX: 'auto',
-  border: '1px solid #cbd5e1',
-  borderRadius: '0.5rem',
-  background: '#f8fafc',
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.75rem',
+  background: '#F8F5F0',
   padding: '1rem'
 };
 
@@ -89,7 +91,7 @@ const generationTitleStyle: CSSProperties = {
   fontSize: '0.85rem',
   textTransform: 'uppercase',
   letterSpacing: '0.04em',
-  color: '#475569'
+  color: '#5C5852'
 };
 
 const listStyle: CSSProperties = {
@@ -97,7 +99,7 @@ const listStyle: CSSProperties = {
   margin: 0,
   padding: 0,
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
   gap: '0.75rem'
 };
 
@@ -113,9 +115,9 @@ const cardStyle: CSSProperties = {
   display: 'grid',
   gap: '0.4rem',
   padding: '0.85rem',
-  border: '1px solid #cbd5e1',
-  borderRadius: '0.5rem',
-  background: '#ffffff'
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.75rem',
+  background: '#FCFBF9'
 };
 
 const clickableCardStyle: CSSProperties = {
@@ -143,43 +145,43 @@ const badgeBase: CSSProperties = {
 
 const badgeNeutral: CSSProperties = {
   ...badgeBase,
-  background: '#e2e8f0',
-  color: '#1e293b'
+  background: '#EEEAE3',
+  color: '#1C1B18'
 };
 
 const badgePrivate: CSSProperties = {
   ...badgeBase,
-  background: '#dbeafe',
-  color: '#1e40af'
+  background: '#E7EEE8',
+  color: '#2C4035'
 };
 
 const badgePlaceholder: CSSProperties = {
   ...badgeBase,
-  background: '#fef3c7',
-  color: '#92400e'
+  background: '#F1E8DC',
+  color: '#8F6F47'
 };
 
 const badgeSourced: CSSProperties = {
   ...badgeBase,
-  background: '#dcfce7',
-  color: '#166534'
+  background: '#E7EEE8',
+  color: '#2C4035'
 };
 
 const badgeUnconfirmed: CSSProperties = {
   ...badgeBase,
-  background: '#ffedd5',
-  color: '#9a3412'
+  background: '#F1E8DC',
+  color: '#8F6F47'
 };
 
 const metaTextStyle: CSSProperties = {
   fontSize: '0.8rem',
-  color: '#64748b'
+  color: '#5C5852'
 };
 
 const backdropStyle: CSSProperties = {
   position: 'fixed',
   inset: 0,
-  background: 'rgba(15, 23, 42, 0.45)',
+  background: 'rgba(28, 27, 24, 0.45)',
   display: 'flex',
   justifyContent: 'flex-end',
   zIndex: 50
@@ -189,9 +191,9 @@ const drawerStyle: CSSProperties = {
   width: 'min(480px, 100vw)',
   height: '100vh',
   overflowY: 'auto',
-  background: '#ffffff',
+  background: '#FCFBF9',
   padding: '1.25rem',
-  boxShadow: '-8px 0 24px rgba(15, 23, 42, 0.18)',
+  boxShadow: '-8px 0 24px rgba(28, 27, 24, 0.18)',
   display: 'grid',
   gap: '1rem',
   alignContent: 'start'
@@ -201,7 +203,7 @@ const linkButtonStyle: CSSProperties = {
   background: 'none',
   border: 'none',
   padding: 0,
-  color: '#1d4ed8',
+  color: '#8F6F47',
   textDecoration: 'underline',
   cursor: 'pointer',
   font: 'inherit',
@@ -230,6 +232,18 @@ function personName(person: TreeRecord): string {
 
 function relationshipId(relationship: TreeRecord): string {
   return text(relationship.relationshipId, 'unknown-relationship');
+}
+
+function relationshipTypeLabel(relationship: TreeRecord): string {
+  const type = text(relationship.relationshipType) || text(relationship.role) || 'relationship';
+  const direction = text(relationship.direction);
+  if (direction === 'parent_to_child') {
+    return `Parent → child · ${type}`;
+  }
+  if (direction === 'child_to_parent') {
+    return `Child → parent · ${type}`;
+  }
+  return type;
 }
 
 function fromPerson(relationship: TreeRecord): string {
@@ -310,7 +324,7 @@ function EvidenceBadges({ records }: { records: TreeRecord[] }) {
 
   return (
     <div style={badgeRowStyle}>
-      <span style={badgeNeutral}>{records.length} evidence</span>
+      <span style={badgeNeutral}>Acta non verba · {records.length}</span>
       {sourced > 0 && <span style={badgeSourced}>{sourced} source/record</span>}
       {unconfirmed > 0 && (
         <span style={badgeUnconfirmed}>{unconfirmed} unconfirmed</span>
@@ -457,7 +471,7 @@ function SvgGenerationGraph({
               key={edge.id}
               d={`M ${edge.x1} ${edge.y1} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2}`}
               fill="none"
-              stroke="#94a3b8"
+              stroke="#8F6F47"
               strokeWidth="1.5"
             />
           );
@@ -481,9 +495,9 @@ function SvgGenerationGraph({
                 y={y}
                 width={nodeWidth}
                 height={nodeHeight}
-                rx={8}
-                fill={placeholder ? '#fef3c7' : isSelected ? '#e0f2fe' : '#ffffff'}
-                stroke={isSelected ? '#0f172a' : placeholder ? '#9a6700' : '#64748b'}
+                rx={12}
+                fill={placeholder ? '#F1E8DC' : isSelected ? '#E7EEE8' : '#FCFBF9'}
+                stroke={isSelected ? '#2C4035' : placeholder ? '#8F6F47' : '#5C5852'}
                 strokeWidth={isSelected ? 2.5 : 1.25}
                 strokeDasharray={placeholder ? '4 3' : undefined}
               />
@@ -491,9 +505,10 @@ function SvgGenerationGraph({
                 x={x + nodeWidth / 2}
                 y={y + 22}
                 textAnchor="middle"
+                fontFamily="var(--roots-font-serif)"
                 fontSize="12"
                 fontWeight="600"
-                fill="#0f172a"
+                fill="#1C1B18"
               >
                 {label}
               </text>
@@ -501,8 +516,9 @@ function SvgGenerationGraph({
                 x={x + nodeWidth / 2}
                 y={y + 39}
                 textAnchor="middle"
+                fontFamily="var(--roots-font-sans)"
                 fontSize="10"
-                fill="#475569"
+                fill="#5C5852"
               >
                 {birthYear !== null ? `b. ${birthYear}` : placeholder ? 'placeholder' : id}
               </text>
@@ -520,6 +536,8 @@ export default function FamilyTree({
   evidence
 }: FamilyTreeProps) {
   const [query, setQuery] = useState('');
+  const [privacyFilter, setPrivacyFilter] = useState<PrivacyFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
@@ -572,8 +590,14 @@ export default function FamilyTree({
             normalizedQuery.length === 0 ||
             normalizeText(name).includes(normalizedQuery) ||
             normalizeText(id).includes(normalizedQuery);
+          const matchesPrivacy =
+            privacyFilter === 'all' ||
+            (privacyFilter === 'private' ? isPrivate(person) : !isPrivate(person));
+          const matchesStatus =
+            statusFilter === 'all' ||
+            (statusFilter === 'living' ? isLiving(person) : !isLiving(person));
 
-          if (!matchesQuery) {
+          if (!matchesQuery || !matchesPrivacy || !matchesStatus) {
             return false;
           }
 
@@ -589,7 +613,7 @@ export default function FamilyTree({
         })
       }))
       .filter((group) => group.members.length > 0);
-  }, [allGenerations, evidence, evidenceFilter, normalizedQuery]);
+  }, [allGenerations, evidence, evidenceFilter, normalizedQuery, privacyFilter, statusFilter]);
 
   const filteredRelationships = useMemo(() => {
     return relationships.filter((rel) => {
@@ -640,7 +664,7 @@ export default function FamilyTree({
     <section aria-label="Synthetic family tree">
       <h2>Family tree</h2>
       <div style={sectionGridStyle}>
-        <div style={controlsStyle}>
+        <div className="roots-filter-bar" style={controlsStyle}>
           <input
             type="search"
             value={query}
@@ -649,6 +673,30 @@ export default function FamilyTree({
             aria-label="Search persons and relationships"
             style={searchInputStyle}
           />
+          <label className="roots-filter-select">
+            <span className="roots-filter-label">Privacy</span>
+            <select
+              aria-label="Filter persons by privacy"
+              value={privacyFilter}
+              onChange={(event) => setPrivacyFilter(event.target.value as PrivacyFilter)}
+            >
+              <option value="all">All privacy</option>
+              <option value="private">Private</option>
+              <option value="public">Public</option>
+            </select>
+          </label>
+          <label className="roots-filter-select">
+            <span className="roots-filter-label">Status</span>
+            <select
+              aria-label="Filter persons by life status"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+            >
+              <option value="all">All statuses</option>
+              <option value="living">Living</option>
+              <option value="deceased">Deceased</option>
+            </select>
+          </label>
           <div style={filterGroupStyle} role="group" aria-label="View mode">
             <button
               type="button"
@@ -696,9 +744,9 @@ export default function FamilyTree({
         <div style={sectionGridStyle}>
           <h3 style={{ margin: 0 }}>Persons by generation</h3>
           {persons.length === 0 ? (
-            <p style={{ margin: 0 }}>No synthetic persons.</p>
+            <p className="roots-empty">No synthetic persons.</p>
           ) : filteredGenerations.length === 0 ? (
-            <p style={{ margin: 0 }}>No persons match the current search or filter.</p>
+            <p className="roots-empty">No persons match the current search or filter.</p>
           ) : viewMode === 'graph' ? (
             <SvgGenerationGraph
               generations={filteredGenerations}
@@ -724,14 +772,14 @@ export default function FamilyTree({
                           style={{
                             ...clickableCardStyle,
                             border: placeholder
-                              ? '1px dashed #9a6700'
+                              ? '1px dashed #8F6F47'
                               : selectedPersonId === id
-                                ? '2px solid #0f172a'
-                                : '1px solid #cbd5e1'
+                                ? '2px solid #2C4035'
+                                : '1px solid #E6E0D6'
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline', width: '100%' }}>
-                            <strong>{personName(person)}</strong>
+                            <strong className="roots-person-name">{personName(person)}</strong>
                             {birthYear !== null && (
                               <span style={metaTextStyle}>b. {birthYear}</span>
                             )}
@@ -771,9 +819,9 @@ export default function FamilyTree({
         <div style={generationGroupStyle}>
           <h3 style={{ margin: 0 }}>Directed relationships</h3>
           {relationships.length === 0 ? (
-            <p style={{ margin: 0 }}>No synthetic relationships.</p>
+            <p className="roots-empty">No synthetic relationships.</p>
           ) : filteredRelationships.length === 0 ? (
-            <p style={{ margin: 0 }}>No relationships match the current search or filter.</p>
+            <p className="roots-empty">No relationships match the current search or filter.</p>
           ) : (
             <ul style={relListStyle}>
               {filteredRelationships.map((relationship) => {
@@ -782,10 +830,7 @@ export default function FamilyTree({
                 const toId = toPerson(relationship);
                 const fromName = names.get(fromId) ?? fromId;
                 const toName = names.get(toId) ?? toId;
-                const type =
-                  text(relationship.relationshipType) ||
-                  text(relationship.role) ||
-                  'relationship';
+                const type = relationshipTypeLabel(relationship);
                 const linked = evidenceForRelationship(evidence, id);
                 return (
                   <li key={id} style={cardStyle}>
@@ -793,7 +838,7 @@ export default function FamilyTree({
                       <button
                         type="button"
                         onClick={() => setSelectedPersonId(fromId)}
-                        style={linkButtonStyle}
+                        className="roots-person-link" style={linkButtonStyle}
                       >
                         {fromName}
                       </button>{' '}
@@ -801,7 +846,7 @@ export default function FamilyTree({
                       <button
                         type="button"
                         onClick={() => setSelectedPersonId(toId)}
-                        style={linkButtonStyle}
+                        className="roots-person-link" style={linkButtonStyle}
                       >
                         {toName}
                       </button>{' '}
@@ -870,7 +915,7 @@ export default function FamilyTree({
             <div style={generationGroupStyle}>
               <h4 style={{ margin: 0 }}>Relationships ({selectedRelationships.length})</h4>
               {selectedRelationships.length === 0 ? (
-                <p style={{ margin: 0, ...metaTextStyle }}>No linked relationships.</p>
+                <p className="roots-empty" style={{ margin: 0, ...metaTextStyle }}>No linked relationships.</p>
               ) : (
                 <ul style={relListStyle}>
                   {selectedRelationships.map((rel) => {
@@ -879,7 +924,7 @@ export default function FamilyTree({
                     const toId = toPerson(rel);
                     const otherId = fromId === selectedPersonId ? toId : fromId;
                     const directionLabel = fromId === selectedPersonId ? 'Outgoing →' : '← Incoming';
-                    const type = text(rel.relationshipType) || text(rel.role) || 'relationship';
+                    const type = relationshipTypeLabel(rel);
                     return (
                       <li key={id} style={cardStyle}>
                         <span style={metaTextStyle}>
@@ -888,7 +933,7 @@ export default function FamilyTree({
                         <button
                           type="button"
                           onClick={() => setSelectedPersonId(otherId)}
-                          style={linkButtonStyle}
+                          className="roots-person-link" style={linkButtonStyle}
                         >
                           {names.get(otherId) ?? otherId} ({otherId})
                         </button>
@@ -902,7 +947,7 @@ export default function FamilyTree({
             <div style={generationGroupStyle}>
               <h4 style={{ margin: 0 }}>Documents & Photos ({mediaItems.length})</h4>
               {mediaItems.length === 0 ? (
-                <p style={{ margin: 0, ...metaTextStyle }}>No local archive files linked.</p>
+                <p className="roots-empty" style={{ margin: 0, ...metaTextStyle }}>No local archive files linked.</p>
               ) : (
                 <ul style={relListStyle}>
                   {mediaItems.map((item) => {
@@ -923,8 +968,8 @@ export default function FamilyTree({
                                 width: '100%',
                                 maxHeight: '220px',
                                 objectFit: 'cover',
-                                borderRadius: '0.375rem',
-                                border: '1px solid #cbd5e1'
+                                borderRadius: '0.5rem',
+                                border: '1px solid #E6E0D6'
                               }}
                             />
                           </a>
@@ -933,7 +978,7 @@ export default function FamilyTree({
                           href={url}
                           target="_blank"
                           rel="noreferrer"
-                          style={{ fontSize: '0.85rem', color: '#1d4ed8', textDecoration: 'underline', wordBreak: 'break-word' }}
+                          style={{ fontSize: '0.85rem', color: '#8F6F47', textDecoration: 'underline', wordBreak: 'break-word' }}
                         >
                           {item.fileName}
                         </a>
@@ -947,7 +992,7 @@ export default function FamilyTree({
             <div style={generationGroupStyle}>
               <h4 style={{ margin: 0 }}>Evidence & Claims ({selectedEvidence.length})</h4>
               {selectedEvidence.length === 0 ? (
-                <p style={{ margin: 0, ...metaTextStyle }}>No linked evidence records.</p>
+                <p className="roots-empty" style={{ margin: 0, ...metaTextStyle }}>No linked evidence records.</p>
               ) : (
                 <ul style={relListStyle}>
                   {selectedEvidence.map((item, idx) => {

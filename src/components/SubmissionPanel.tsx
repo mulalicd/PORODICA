@@ -16,6 +16,7 @@ import { collection,
   where, writeBatch } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
+import { friendlyError } from '../lib/ui';
 
 interface PersonOption {
   personId: string;
@@ -34,15 +35,15 @@ const panelStyle: CSSProperties = {
   display: 'grid',
   gap: '1rem',
   padding: '1rem',
-  border: '1px solid #cbd5e1',
-  borderRadius: '0.5rem',
-  background: '#f8fafc',
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.75rem',
+  background: '#F8F5F0',
   marginTop: '1.5rem'
 };
 
 const gridStyle: CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
   gap: '1rem'
 };
 
@@ -50,26 +51,26 @@ const cardStyle: CSSProperties = {
   display: 'grid',
   gap: '0.6rem',
   padding: '0.9rem',
-  border: '1px solid #cbd5e1',
-  borderRadius: '0.5rem',
-  background: '#ffffff'
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.75rem',
+  background: '#FCFBF9'
 };
 
 const inputStyle: CSSProperties = {
   width: '100%',
   padding: '0.45rem 0.65rem',
-  border: '1px solid #94a3b8',
-  borderRadius: '0.375rem',
+  border: '1px solid #E6E0D6',
+  borderRadius: '0.5rem',
   fontSize: '0.9rem',
-  background: '#ffffff'
+  background: '#FCFBF9'
 };
 
 const buttonStyle: CSSProperties = {
   padding: '0.45rem 0.8rem',
-  borderRadius: '0.375rem',
-  border: '1px solid #0f172a',
-  background: '#0f172a',
-  color: '#ffffff',
+  borderRadius: '0.5rem',
+  border: '1px solid #2C4035',
+  background: '#2C4035',
+  color: '#FCFBF9',
   fontSize: '0.85rem',
   fontWeight: 500,
   cursor: 'pointer'
@@ -77,9 +78,9 @@ const buttonStyle: CSSProperties = {
 
 const secondaryButtonStyle: CSSProperties = {
   ...buttonStyle,
-  background: '#ffffff',
-  color: '#0f172a',
-  borderColor: '#cbd5e1'
+  background: '#FCFBF9',
+  color: '#1C1B18',
+  borderColor: '#E6E0D6'
 };
 
 const badgeBase: CSSProperties = {
@@ -92,12 +93,12 @@ const badgeBase: CSSProperties = {
 
 function statusBadgeStyle(status: SubmissionStatus): CSSProperties {
   if (status === 'approved') {
-    return { ...badgeBase, background: '#dcfce7', color: '#166534' };
+    return { ...badgeBase, background: '#E7EEE8', color: '#2C4035' };
   }
   if (status === 'rejected') {
-    return { ...badgeBase, background: '#fee2e2', color: '#991b1b' };
+    return { ...badgeBase, background: '#F4E4E0', color: '#8F4F47' };
   }
-  return { ...badgeBase, background: '#fef3c7', color: '#92400e' };
+  return { ...badgeBase, background: '#F1E8DC', color: '#8F6F47' };
 }
 
 
@@ -151,7 +152,7 @@ export default function SubmissionPanel({
         if (active) setSubmissions(rows);
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Gre?ka pri u?itavanju prijedloga iz baze.');
+          setError(friendlyError(err, 'Prijedloge trenutno nije moguće učitati.'));
         }
       }
     }
@@ -224,7 +225,7 @@ export default function SubmissionPanel({
           uploadedUrl = await getDownloadURL(fileRef);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Greška pri uploadu fajla.');
+        setError(friendlyError(err, 'Greška pri uploadu fajla.'));
         return;
       } finally {
         setUploading(false);
@@ -255,7 +256,7 @@ export default function SubmissionPanel({
       await setDoc(doc(db, 'submission_queue', newRecord.submissionId), cleanRecord);
       setSubmissions((prev) => [cleanRecord, ...prev]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upis prijedloga u Firestore nije uspio.');
+      setError(friendlyError(err, 'Prijedlog trenutno nije moguće sačuvati.'));
       return;
     }
     setSelectedFile(null);
@@ -365,7 +366,7 @@ export default function SubmissionPanel({
           : 'Prijedlog odbijen.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'A?uriranje statusa u Firestore nije uspjelo.');
+      setError(friendlyError(err, 'Status prijedloga trenutno nije moguće ažurirati.'));
       return;
     }
 
@@ -384,7 +385,7 @@ export default function SubmissionPanel({
     <section aria-label="Moderation and submissions" style={panelStyle}>
       <div>
         <h2 style={{ margin: 0 }}>Prijedlozi i moderacija (OD-17)</h2>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#475569' }}>
+        <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#5C5852' }}>
           Uloga: <strong>{isAdmin ? 'Administrator (Davor Mulalić)' : 'Član'}</strong> · Prijedloga na čekanju: <strong>{pendingCount}</strong>
         </p>
       </div>
@@ -439,7 +440,7 @@ export default function SubmissionPanel({
             </select>
           </label>
 
-          <label style={{ display: 'grid', gap: '0.25rem', fontSize: '0.85rem' }}>
+          <label className="roots-dropzone" style={{ display: 'grid', gap: '0.25rem', fontSize: '0.85rem' }}>
             <span>Odaberi fajl (slika, PDF, dokument — maks. 20 MB)</span>
             <input
               type="file"
@@ -448,7 +449,7 @@ export default function SubmissionPanel({
               style={inputStyle}
             />
             {selectedFile && (
-              <span style={{ fontSize: '0.78rem', color: '#475569' }}>
+              <span style={{ fontSize: '0.78rem', color: '#5C5852' }}>
                 Odabrano: {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
               </span>
             )}
@@ -476,8 +477,22 @@ export default function SubmissionPanel({
             />
           </label>
 
-          {error && <p style={{ margin: 0, fontSize: '0.85rem', color: '#991b1b' }}>{error}</p>}
-          {notice && <p style={{ margin: 0, fontSize: '0.85rem', color: '#166534' }}>{notice}</p>}
+          {uploading && (
+            <div className="roots-skeleton-grid" aria-label="Uploading submission">
+              <div className="roots-skeleton" />
+              <div className="roots-skeleton" />
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="roots-alert roots-alert-error" style={{ margin: 0, fontSize: '0.85rem' }}>
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="roots-alert roots-alert-success" style={{ margin: 0, fontSize: '0.85rem' }}>
+              {notice}
+            </p>
+          )}
 
           <button type="submit" disabled={uploading} style={buttonStyle}>
             {uploading ? 'Uploadujem...' : 'Pošalji prijedlog na odobrenje'}
@@ -487,7 +502,7 @@ export default function SubmissionPanel({
         <div style={cardStyle}>
           <h3 style={{ margin: 0, fontSize: '1rem' }}>Admin Moderation Queue ({submissions.length})</h3>
           {submissions.length === 0 ? (
-            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
+            <p className="roots-empty" style={{ margin: 0, fontSize: '0.85rem' }}>
               Trenutno nema poslanih prijedloga u redu čekanja.
             </p>
           ) : (
@@ -499,8 +514,8 @@ export default function SubmissionPanel({
                     key={item.submissionId}
                     style={{
                       padding: '0.65rem',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '0.375rem',
+                      border: '1px solid #E6E0D6',
+                      borderRadius: '0.5rem',
                       display: 'grid',
                       gap: '0.3rem',
                       fontSize: '0.85rem'
@@ -510,7 +525,7 @@ export default function SubmissionPanel({
                       <strong>{item.fileName}</strong>
                       <span style={statusBadgeStyle(item.status)}>{item.status}</span>
                     </div>
-                    <span style={{ color: '#475569' }}>
+                    <span style={{ color: '#5C5852' }}>
                       Odnosi se na: <strong>{formatTarget(item)}</strong> · Kategorija: {item.category}
                     </span>
                     <span>{item.description}</span>
@@ -523,8 +538,8 @@ export default function SubmissionPanel({
                             maxWidth: '100%',
                             maxHeight: '160px',
                             objectFit: 'cover',
-                            borderRadius: '0.375rem',
-                            border: '1px solid #cbd5e1'
+                            borderRadius: '0.5rem',
+                            border: '1px solid #E6E0D6'
                           }}
                         />
                       </a>
@@ -534,7 +549,7 @@ export default function SubmissionPanel({
                         href={item.fileRef}
                         target="_blank"
                         rel="noreferrer"
-                        style={{ color: '#1d4ed8', textDecoration: 'underline', fontSize: '0.8rem' }}
+                        style={{ color: '#8F6F47', textDecoration: 'underline', fontSize: '0.8rem' }}
                       >
                         Otvori priloženi fajl
                       </a>

@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import FamilyTree from '../components/FamilyTree';
 import { auth } from '../lib/firebase';
+import { friendlyError } from '../lib/ui';
 import {
   getExportScope,
   searchPeople,
@@ -69,8 +70,19 @@ export default function Home() {
   const [results, setResults] = useState<Array<Record<string, unknown>>>([]);
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const roleLabel = !user
+    ? 'Unauthorized Viewer'
+    : mode === 'owner'
+      ? 'Owner / Admin'
+      : 'Active Member';
+  const roleClassName = !user
+    ? ''
+    : mode === 'owner'
+      ? 'roots-role-owner'
+      : 'roots-role-member';
 
   useEffect(() => {
     return onAuthStateChanged(auth, (currentUser) => {
@@ -88,13 +100,16 @@ export default function Home() {
   }, []);
 
   async function refreshData(activeUser: User): Promise<void> {
+    setIsLoading(true);
     try {
       const nextScope = await getExportScope(activeUser.uid);
       setScope(nextScope);
       setResults(await searchPeople(''));
       setMessage('');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to load data');
+      setMessage(friendlyError(error, 'Podaci trenutno nisu dostupni. Pokušajte ponovo.'));
+    } finally {
+      setIsLoading(false);
     }
   }
 
@@ -112,7 +127,7 @@ export default function Home() {
       setAdminPassword('');
       await refreshData(credential.user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
+      setMessage(friendlyError(error, 'Prijava nije uspjela. Provjerite podatke i pokušajte ponovo.'));
     }
   }
 
@@ -124,7 +139,7 @@ export default function Home() {
       setUser(credential.user);
       await refreshData(credential.user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
+      setMessage(friendlyError(error, 'Prijava nije uspjela. Provjerite podatke i pokušajte ponovo.'));
     }
   }
 
@@ -162,7 +177,7 @@ export default function Home() {
       form.reset();
       await refreshData(user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add person');
+      setMessage(friendlyError(error, 'Osobu trenutno nije moguće dodati.'));
     }
   }
 
@@ -199,7 +214,7 @@ export default function Home() {
       form.reset();
       await refreshData(user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add relationship');
+      setMessage(friendlyError(error, 'Relaciju trenutno nije moguće dodati.'));
     }
   }
 
@@ -245,7 +260,7 @@ export default function Home() {
       form.reset();
       await refreshData(user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add evidence');
+      setMessage(friendlyError(error, 'Dokaz trenutno nije moguće dodati.'));
     }
   }
 
@@ -254,7 +269,7 @@ export default function Home() {
     try {
       setResults(await searchPeople(query));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Search failed');
+      setMessage(friendlyError(error, 'Pretraga trenutno nije dostupna.'));
     }
   }
 
@@ -290,20 +305,32 @@ export default function Home() {
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Export failed');
+      setMessage(friendlyError(error, 'Export trenutno nije uspješan. Pokušajte ponovo.'));
     }
   }
 
   return (
-    <main style={{ fontFamily: 'sans-serif', maxWidth: '60rem', margin: '0 auto', padding: '1rem' }}>
-      <h1>ROOTS synthetic family tree</h1>
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+    <main className="roots-page">
+      <header className="roots-header">
+        <div>
+          <p className="roots-eyebrow">ROOTS · Porodični arhiv</p>
+          <h1>Mulalić — Porodični arhiv</h1>
+          <p className="roots-header-description">
+            Miran prostor za porodične priče, dokumente i dokaze — sačuvane s pažnjom.
+          </p>
+        </div>
+        <div className="roots-header-meta">
+          <span className={`roots-role-badge ${roleClassName}`}>{roleLabel}</span>
+          <span>{user ? `Signed in: ${user.uid}` : 'Not signed in'}</span>
+        </div>
+      </header>
+      <div className="roots-header-actions">
         <button onClick={demoSignInAsViewer}>Sign in as Unauthorized Viewer</button>
         <button onClick={signOutDemo} disabled={!user}>Sign out</button>
       </div>
-      <section aria-label="Admin sign in">
+      <section aria-label="Admin sign in" className="roots-auth-card">
         <h2>Admin sign in</h2>
-        <form onSubmit={signInAsAdmin} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <form onSubmit={signInAsAdmin} className="roots-inline-form">
           <input
             aria-label="Admin email"
             type="email"
@@ -326,7 +353,14 @@ export default function Home() {
         </form>
       </section>
       <p>{user ? `Signed in: ${user.uid} (${mode})` : 'Not signed in'}</p>
-      {message && <p role="alert">{message}</p>}
+      {message && <p role="alert" className="roots-alert roots-alert-error">{message}</p>}
+      {isLoading && (
+        <div className="roots-skeleton-grid" aria-label="Loading archive">
+          <div className="roots-skeleton" />
+          <div className="roots-skeleton" />
+          <div className="roots-skeleton" />
+        </div>
+      )}
 
       <section>
         <h2>Add synthetic person</h2>
@@ -425,7 +459,7 @@ export default function Home() {
       <section>
         <h2>Evidence</h2>
         {scope.evidence.length === 0 ? (
-          <p>No synthetic evidence.</p>
+          <p className="roots-empty">No synthetic evidence.</p>
         ) : (
           <ul style={{ display: 'grid', gap: '0.5rem', padding: 0, listStyle: 'none' }}>
             {scope.evidence.map((evidence, index) => {
@@ -437,10 +471,10 @@ export default function Home() {
                   ? 'Primary source'
                   : 'Record';
               const background = unconfirmed
-                ? '#fff4ce'
+                ? '#F1E8DC'
                 : primary
-                  ? '#dcfce7'
-                  : '#e2e8f0';
+                  ? '#E7EEE8'
+                  : '#EEEAE3';
               const link = recordText(evidence, 'subjectPersonId')
                 ? `Person: ${recordText(evidence, 'subjectPersonId')}`
                 : `Relationship: ${recordText(evidence, 'subjectRelationshipId') || 'unknown'}`;
@@ -451,13 +485,13 @@ export default function Home() {
                     display: 'grid',
                     gap: '0.25rem',
                     padding: '0.5rem',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '0.25rem'
+                    border: '1px solid #E6E0D6',
+                    borderRadius: '0.5rem'
                   }}
                 >
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                     <strong>{evidenceTitle(evidence)}</strong>
-                    <span style={{ padding: '0.1rem 0.4rem', borderRadius: '0.25rem', background }}>
+                    <span style={{ padding: '0.1rem 0.4rem', borderRadius: '0.5rem', background }}>
                       {badge}
                     </span>
                   </div>
@@ -491,7 +525,7 @@ export default function Home() {
 
       <section>
         <h2>Search</h2>
-        <form onSubmit={runSearch} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
+        <form onSubmit={runSearch} className="roots-inline-form" style={{ maxWidth: '32rem' }}>
           <label htmlFor="person-search" style={{ display: 'block', marginBottom: '0.5rem' }}>
             Search synthetic people
           </label>
@@ -510,6 +544,9 @@ export default function Home() {
             </li>
           ))}
         </ul>
+        {query.trim().length > 0 && results.length === 0 && (
+          <p className="roots-empty">No people match this search.</p>
+        )}
       </section>
 
       <section>
@@ -531,6 +568,20 @@ export default function Home() {
           evidence: {scope.evidence.length}; projections: {scope.searchProjections.length}
         </p>
       </section>
+
+      <footer className="roots-footer">
+        <span>ROOTS · Mulalić porodični arhiv</span>
+        <span className="roots-footer-links">
+          <span>UI patterns adapted from</span>
+          <a href="https://github.com/shadcndashboard/next-shadcn-dashboard" target="_blank" rel="noreferrer">
+            Shadcn Dashboard (MIT)
+          </a>
+          <span>and</span>
+          <a href="https://github.com/Kiranism/next-shadcn-dashboard-starter" target="_blank" rel="noreferrer">
+            Kiranism starter (MIT)
+          </a>
+        </span>
+      </footer>
     </main>
   );
 }
