@@ -20,23 +20,35 @@ service cloud.firestore {
         userDoc(request.auth.uid).data.role == 'admin';
     }
 
+    function isOwnerResource() {
+      return isSignedIn() &&
+        resource.data != null &&
+        'ownerUid' in resource.data &&
+        resource.data.ownerUid == request.auth.uid;
+    }
+
     match /app_users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       allow write: if isAdmin();
     }
 
     match /persons/{personId} {
-      allow read: if isActiveMember() || (resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember() || isOwnerResource();
       allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
     }
 
     match /relationships/{relationshipId} {
-      allow read: if isActiveMember() || (resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember() || isOwnerResource();
       allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
     }
 
     match /evidence/{evidenceId} {
-      allow read: if isActiveMember() || (resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember() || isOwnerResource();
+      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
+    }
+
+    match /searchProjections/{projectionId} {
+      allow read: if isActiveMember() || isOwnerResource();
       allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
     }
 

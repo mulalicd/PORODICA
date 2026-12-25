@@ -470,10 +470,10 @@ export default function Home() {
       <section>
         <h2>Export</h2>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <button onClick={() => downloadExport('bundle')} disabled={!user || mode !== 'owner'}>
+          <button type="button" onClick={() => downloadExport('bundle')} disabled={!user || mode !== 'owner'}>
             Download Lossless JSON Bundle
           </button>
-          <button onClick={() => downloadExport('gedcom')} disabled={!user || mode !== 'owner'}>
+          <button type="button" onClick={() => downloadExport('gedcom')} disabled={!user || mode !== 'owner'}>
             Download GEDCOM + loss-report.json
           </button>
         </div>
