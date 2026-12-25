@@ -101,6 +101,13 @@ const cardStyle: CSSProperties = {
   background: '#ffffff'
 };
 
+const clickableCardStyle: CSSProperties = {
+  ...cardStyle,
+  cursor: 'pointer',
+  textAlign: 'left',
+  width: '100%'
+};
+
 const badgeRowStyle: CSSProperties = {
   display: 'flex',
   flexWrap: 'wrap',
@@ -150,6 +157,38 @@ const badgeUnconfirmed: CSSProperties = {
 const metaTextStyle: CSSProperties = {
   fontSize: '0.8rem',
   color: '#64748b'
+};
+
+const backdropStyle: CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  background: 'rgba(15, 23, 42, 0.45)',
+  display: 'flex',
+  justifyContent: 'flex-end',
+  zIndex: 50
+};
+
+const drawerStyle: CSSProperties = {
+  width: 'min(480px, 100vw)',
+  height: '100vh',
+  overflowY: 'auto',
+  background: '#ffffff',
+  padding: '1.25rem',
+  boxShadow: '-8px 0 24px rgba(15, 23, 42, 0.18)',
+  display: 'grid',
+  gap: '1rem',
+  alignContent: 'start'
+};
+
+const linkButtonStyle: CSSProperties = {
+  background: 'none',
+  border: 'none',
+  padding: 0,
+  color: '#1d4ed8',
+  textDecoration: 'underline',
+  cursor: 'pointer',
+  font: 'inherit',
+  textAlign: 'left'
 };
 
 function text(value: unknown, fallback = ''): string {
@@ -337,6 +376,12 @@ export default function FamilyTree({
 }: FamilyTreeProps) {
   const [query, setQuery] = useState('');
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+
+  const personsById = useMemo(
+    () => new Map(persons.map((person) => [personId(person), person])),
+    [persons]
+  );
 
   const names = useMemo(
     () => new Map(persons.map((person) => [personId(person), personName(person)])),
@@ -384,6 +429,14 @@ export default function FamilyTree({
     (sum, group) => sum + group.members.length,
     0
   );
+
+  const selectedPerson = selectedPersonId ? personsById.get(selectedPersonId) ?? null : null;
+  const selectedEvidence = selectedPersonId ? evidenceForPerson(evidence, selectedPersonId) : [];
+  const selectedRelationships = selectedPersonId
+    ? relationships.filter(
+        (rel) => fromPerson(rel) === selectedPersonId || toPerson(rel) === selectedPersonId
+      )
+    : [];
 
   return (
     <section aria-label="Synthetic family tree">
@@ -443,43 +496,48 @@ export default function FamilyTree({
                     const birthYear = numberOrNull(person.birthYear);
                     const linked = evidenceForPerson(evidence, id);
                     return (
-                      <li
-                        key={id}
-                        style={{
-                          ...cardStyle,
-                          border: placeholder
-                            ? '1px dashed #9a6700'
-                            : '1px solid #cbd5e1'
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline' }}>
-                          <strong>{personName(person)}</strong>
-                          {birthYear !== null && (
-                            <span style={metaTextStyle}>b. {birthYear}</span>
-                          )}
-                        </div>
-                        <span style={metaTextStyle}>ID: {id}</span>
-                        <div style={badgeRowStyle}>
-                          <span
-                            style={
-                              placeholder
-                                ? badgePlaceholder
+                      <li key={id}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPersonId(id)}
+                          style={{
+                            ...clickableCardStyle,
+                            border: placeholder
+                              ? '1px dashed #9a6700'
+                              : selectedPersonId === id
+                                ? '2px solid #0f172a'
+                                : '1px solid #cbd5e1'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline', width: '100%' }}>
+                            <strong>{personName(person)}</strong>
+                            {birthYear !== null && (
+                              <span style={metaTextStyle}>b. {birthYear}</span>
+                            )}
+                          </div>
+                          <span style={metaTextStyle}>ID: {id}</span>
+                          <div style={badgeRowStyle}>
+                            <span
+                              style={
+                                placeholder
+                                  ? badgePlaceholder
+                                  : isPrivate(person)
+                                    ? badgePrivate
+                                    : badgeNeutral
+                              }
+                            >
+                              {placeholder
+                                ? 'Unresolved placeholder'
                                 : isPrivate(person)
-                                  ? badgePrivate
-                                  : badgeNeutral
-                            }
-                          >
-                            {placeholder
-                              ? 'Unresolved placeholder'
-                              : isPrivate(person)
-                                ? 'Private'
-                                : 'Public'}
-                          </span>
-                          <span style={badgeNeutral}>
-                            {isLiving(person) ? 'Living' : 'Deceased'}
-                          </span>
-                        </div>
-                        <EvidenceBadges records={linked} />
+                                  ? 'Private'
+                                  : 'Public'}
+                            </span>
+                            <span style={badgeNeutral}>
+                              {isLiving(person) ? 'Living' : 'Deceased'}
+                            </span>
+                          </div>
+                          <EvidenceBadges records={linked} />
+                        </button>
                       </li>
                     );
                   })}
@@ -522,6 +580,121 @@ export default function FamilyTree({
           )}
         </div>
       </div>
+
+      {selectedPerson && selectedPersonId && (
+        <div
+          style={backdropStyle}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Details for ${personName(selectedPerson)}`}
+          onClick={() => setSelectedPersonId(null)}
+        >
+          <div style={drawerStyle} onClick={(event) => event.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '0.75rem' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>{personName(selectedPerson)}</h3>
+                <span style={metaTextStyle}>ID: {selectedPersonId}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPersonId(null)}
+                style={filterButtonBase}
+              >
+                Close
+              </button>
+            </div>
+
+            <div style={badgeRowStyle}>
+              {numberOrNull(selectedPerson.birthYear) !== null && (
+                <span style={badgeNeutral}>b. {numberOrNull(selectedPerson.birthYear)}</span>
+              )}
+              <span
+                style={
+                  isPlaceholder(selectedPerson)
+                    ? badgePlaceholder
+                    : isPrivate(selectedPerson)
+                      ? badgePrivate
+                      : badgeNeutral
+                }
+              >
+                {isPlaceholder(selectedPerson)
+                  ? 'Unresolved placeholder'
+                  : isPrivate(selectedPerson)
+                    ? 'Private'
+                    : 'Public'}
+              </span>
+              <span style={badgeNeutral}>
+                {isLiving(selectedPerson) ? 'Living' : 'Deceased'}
+              </span>
+            </div>
+
+            <div style={generationGroupStyle}>
+              <h4 style={{ margin: 0 }}>Relationships ({selectedRelationships.length})</h4>
+              {selectedRelationships.length === 0 ? (
+                <p style={{ margin: 0, ...metaTextStyle }}>No linked relationships.</p>
+              ) : (
+                <ul style={relListStyle}>
+                  {selectedRelationships.map((rel) => {
+                    const id = relationshipId(rel);
+                    const fromId = fromPerson(rel);
+                    const toId = toPerson(rel);
+                    const otherId = fromId === selectedPersonId ? toId : fromId;
+                    const directionLabel = fromId === selectedPersonId ? 'Outgoing →' : '← Incoming';
+                    const type = text(rel.relationshipType) || text(rel.role) || 'relationship';
+                    return (
+                      <li key={id} style={cardStyle}>
+                        <span style={metaTextStyle}>
+                          {directionLabel} {type}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPersonId(otherId)}
+                          style={linkButtonStyle}
+                        >
+                          {names.get(otherId) ?? otherId} ({otherId})
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div style={generationGroupStyle}>
+              <h4 style={{ margin: 0 }}>Evidence & Claims ({selectedEvidence.length})</h4>
+              {selectedEvidence.length === 0 ? (
+                <p style={{ margin: 0, ...metaTextStyle }}>No linked evidence records.</p>
+              ) : (
+                <ul style={relListStyle}>
+                  {selectedEvidence.map((item, idx) => {
+                    const evId = text(item.evidenceId, `evidence-${idx}`);
+                    const kind = text(item.kind) || text(item.evidenceType) || 'record';
+                    const title = text(item.title, evId);
+                    const description = text(item.description);
+                    const reference = text(item.reference) || text(item.sourceRef);
+                    const isUnconfirmed = kind === 'unconfirmed_claim';
+                    return (
+                      <li key={evId} style={cardStyle}>
+                        <div style={badgeRowStyle}>
+                          <span style={isUnconfirmed ? badgeUnconfirmed : badgeSourced}>
+                            {kind}
+                          </span>
+                          <span style={metaTextStyle}>{evId}</span>
+                        </div>
+                        <strong>{title}</strong>
+                        {description && <span style={{ fontSize: '0.85rem' }}>{description}</span>}
+                        {reference && (
+                          <span style={metaTextStyle}>Ref: {reference}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
