@@ -1,5 +1,6 @@
 import { generateSearchProjections } from '../../../../search/projections';
 import { projectionInputFromPerson } from '../../../../lib/mappers';
+import { findPersonById } from '../../../../lib/personLookup';
 import {
   errorResponse,
   getEmulatorAdmin,
@@ -22,33 +23,48 @@ export async function POST(request: Request): Promise<Response> {
     const personIds = [...new Set(body.personIds)] as string[];
     const { db } = getEmulatorAdmin();
     const projections: Array<Record<string, unknown>> = [];
+    const missing: string[] = [];
 
     for (const personId of personIds) {
-      const snapshot = await db.collection('persons').doc(personId).get();
-      if (!snapshot.exists) {
-        throw new Error('Person not found');
+      const snapshot = await findPersonById(
+        personId,
+        (id) => db.collection('persons').doc(id).get(),
+        async (id) => {
+          const fallback = await db
+            .collection('persons')
+            .where('personId', '==', id)
+            .limit(1)
+            .get();
+          return fallback.empty ? null : fallback.docs[0];
+        }
+      );
+      if (!snapshot) {
+        missing.push(personId);
+        continue;
       }
       const data = snapshot.data();
       if (!data || data.ownerUid !== uid) {
         throw new Error('Forbidden');
       }
       const [projection] = generateSearchProjections(
-        [projectionInputFromPerson(data)],
+        [projectionInputFromPerson({ ...data, personId: snapshot.id })],
         'poc4',
         'poc4-version'
       );
       projections.push({ ...projection, ownerUid: uid });
     }
 
-    const batch = db.batch();
-    for (const projection of projections) {
-      batch.set(
-        db.collection('searchProjections').doc(projection.projectionId as string),
-        projection
-      );
+    if (projections.length > 0) {
+      const batch = db.batch();
+      for (const projection of projections) {
+        batch.set(
+          db.collection('searchProjections').doc(projection.projectionId as string),
+          projection
+        );
+      }
+      await batch.commit();
     }
-    await batch.commit();
-    return Response.json({ written: projections.length });
+    return Response.json({ written: projections.length, missing });
   } catch (error) {
     return errorResponse(error);
   }

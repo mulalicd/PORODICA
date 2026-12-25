@@ -10,7 +10,8 @@
     "test:poc2": "jest --runInBand tests/poc2.model.test.js",
     "test:poc3": "jest --runInBand tests/poc3.export.test.js",
     "test:poc4": "jest --runInBand tests/poc4.emulator.test.js",
-    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4"
+    "test:poc4:rules": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc4.rules.test.js\"",
+    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",

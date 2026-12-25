@@ -5,6 +5,7 @@ const {
   relationshipToFirestore
 } = require('../src/lib/mappers');
 const { assertScopeOwner } = require('../src/lib/access');
+const { findPersonById } = require('../src/lib/personLookup');
 
 test('maps a living synthetic person to Firestore rules fields', () => {
   const mapped = personToFirestore(
@@ -132,4 +133,42 @@ test('does not return undefined fields for an unresolved placeholder', () => {
   expect(mapped).not.toHaveProperty('displayName');
   expect(mapped.name).toBe('');
   expect(containsUndefined(mapped)).toBe(false);
+});
+
+const personSnapshot = (id, exists = true, data = {}) => ({
+  exists,
+  id,
+  data: () => data
+});
+
+test('uses the direct person lookup before trying fallback', async () => {
+  let fallbackCalled = false;
+  const result = await findPersonById(
+    'person-1',
+    async () => personSnapshot('person-1'),
+    async () => {
+      fallbackCalled = true;
+      return null;
+    }
+  );
+
+  expect(result?.id).toBe('person-1');
+  expect(fallbackCalled).toBe(false);
+});
+
+test('uses fallback lookup and reports missing people without throwing', async () => {
+  const fallback = personSnapshot('person-2', true, { personId: 'person-2' });
+  const found = await findPersonById(
+    'person-2',
+    async () => personSnapshot('missing', false),
+    async () => fallback
+  );
+  const missing = await findPersonById(
+    'missing',
+    async () => personSnapshot('missing', false),
+    async () => null
+  );
+
+  expect(found?.id).toBe('person-2');
+  expect(missing).toBeNull();
 });
