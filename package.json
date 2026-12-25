@@ -2,17 +2,25 @@
   "name": "porodica-poc1-firestore-emulator",
   "version": "0.1.0",
   "private": true,
-  "description": "PoC 1 and PoC 2 for the ROOTS data model using synthetic data only.",
+  "description": "PoC 1, PoC 2 and PoC 3 for the ROOTS data model using synthetic data only.",
   "scripts": {
+    "dev": "next dev",
     "emulators": "firebase emulators:start --only firestore",
     "test:poc1": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc1.rules.test.js\"",
     "test:poc2": "jest --runInBand tests/poc2.model.test.js",
-    "test": "npm run test:poc1 && npm run test:poc2"
+    "test:poc3": "jest --runInBand tests/poc3.export.test.js",
+    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3"
   },
   "dependencies": {
+    "next": "^14.2.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
     "@firebase/rules-unit-testing": "^3.0.4",
     "firebase": "^10.14.1",
     "firebase-tools": "^13.29.1",

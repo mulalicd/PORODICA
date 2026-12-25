@@ -53,3 +53,16 @@ npm run test:poc2
 Local result: **8/8 Jest tests passed** using `ts-jest`. The full `npm test`
 command also runs PoC 1 through the Firestore Emulator and therefore requires
 Java and the Firebase emulator runtime.
+
+## PoC 3 — lossless export and Next.js skeleton
+
+Run the synthetic export tests with:
+
+```bash
+npm run test:poc3
+```
+
+Local result: **5/5 Jest tests passed**. The native JSON bundle includes a
+SHA-256 manifest checksum; the secondary GEDCOM stub returns
+`loss-report.json` content for unmapped fields. Start the synthetic Next.js
+skeleton with `npm run dev`. No live Firebase project is used.
