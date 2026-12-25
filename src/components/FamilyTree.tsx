@@ -425,6 +425,38 @@ export default function FamilyTree({
       .filter((group) => group.members.length > 0);
   }, [allGenerations, evidence, evidenceFilter, normalizedQuery]);
 
+  const filteredRelationships = useMemo(() => {
+    return relationships.filter((rel) => {
+      const id = relationshipId(rel);
+      const fromId = fromPerson(rel);
+      const toId = toPerson(rel);
+      const fromName = names.get(fromId) ?? fromId;
+      const toName = names.get(toId) ?? toId;
+
+      const matchesQuery =
+        normalizedQuery.length === 0 ||
+        normalizeText(id).includes(normalizedQuery) ||
+        normalizeText(fromId).includes(normalizedQuery) ||
+        normalizeText(toId).includes(normalizedQuery) ||
+        normalizeText(fromName).includes(normalizedQuery) ||
+        normalizeText(toName).includes(normalizedQuery);
+
+      if (!matchesQuery) {
+        return false;
+      }
+
+      if (evidenceFilter === 'all') {
+        return true;
+      }
+
+      const linked = evidenceForRelationship(evidence, id);
+      if (evidenceFilter === 'sourced') {
+        return hasSourcedEvidence(linked);
+      }
+      return hasUnconfirmedEvidence(linked);
+    });
+  }, [relationships, names, evidence, evidenceFilter, normalizedQuery]);
+
   const visibleCount = filteredGenerations.reduce(
     (sum, group) => sum + group.members.length,
     0
@@ -447,8 +479,8 @@ export default function FamilyTree({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by name or person ID..."
-            aria-label="Search persons"
+            placeholder="Search by name, person ID, or relationship ID..."
+            aria-label="Search persons and relationships"
             style={searchInputStyle}
           />
           <div style={filterGroupStyle} role="group" aria-label="Evidence filter">
@@ -475,7 +507,7 @@ export default function FamilyTree({
             </button>
           </div>
           <span style={metaTextStyle}>
-            Showing {visibleCount} of {persons.length} persons
+            Showing {visibleCount}/{persons.length} persons · {filteredRelationships.length}/{relationships.length} relationships
           </span>
         </div>
 
@@ -551,9 +583,11 @@ export default function FamilyTree({
           <h3 style={{ margin: 0 }}>Directed relationships</h3>
           {relationships.length === 0 ? (
             <p style={{ margin: 0 }}>No synthetic relationships.</p>
+          ) : filteredRelationships.length === 0 ? (
+            <p style={{ margin: 0 }}>No relationships match the current search or filter.</p>
           ) : (
             <ul style={relListStyle}>
-              {relationships.map((relationship) => {
+              {filteredRelationships.map((relationship) => {
                 const id = relationshipId(relationship);
                 const fromId = fromPerson(relationship);
                 const toId = toPerson(relationship);
@@ -567,10 +601,26 @@ export default function FamilyTree({
                 return (
                   <li key={id} style={cardStyle}>
                     <strong>
-                      {fromName} ({fromId}) → {toName} ({toId})
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPersonId(fromId)}
+                        style={linkButtonStyle}
+                      >
+                        {fromName}
+                      </button>{' '}
+                      ({fromId}) →{' '}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPersonId(toId)}
+                        style={linkButtonStyle}
+                      >
+                        {toName}
+                      </button>{' '}
+                      ({toId})
                     </strong>
                     <div style={badgeRowStyle}>
                       <span style={badgeNeutral}>Type: {type}</span>
+                      <span style={metaTextStyle}>ID: {id}</span>
                     </div>
                     <EvidenceBadges records={linked} />
                   </li>
