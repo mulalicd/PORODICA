@@ -19,11 +19,12 @@ export function assertScopeOwner(scope: AccessScope, uid: string): void {
       throw new Error('Forbidden');
     }
   }
-  for (const collection of [
-    scope.relationships,
-    scope.evidence,
-    scope.searchProjections
-  ]) {
+  for (const record of scope.evidence) {
+    if (record.ownerUid !== uid) {
+      throw new Error('Forbidden');
+    }
+  }
+  for (const collection of [scope.relationships, scope.searchProjections]) {
     for (const record of collection) {
       if (record.ownerUid !== undefined && record.ownerUid !== uid) {
         throw new Error('Forbidden');

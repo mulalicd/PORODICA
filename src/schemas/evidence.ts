@@ -2,7 +2,12 @@ import { z } from 'zod';
 
 const evidenceBase = {
   evidenceId: z.string().min(1),
-  subjectPersonId: z.string().min(1).optional()
+  subjectPersonId: z.string().min(1).optional(),
+  subjectRelationshipId: z.string().min(1).optional(),
+  title: z.string().min(1).optional(),
+  description: z.string().min(1).optional(),
+  reference: z.string().min(1).optional(),
+  ownerUid: z.string().min(1).optional()
 };
 
 export const primarySourceSchema = z

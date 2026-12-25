@@ -1,3 +1,4 @@
+import { evidenceSchema } from '../schemas/evidence';
 import { personSchema } from '../schemas/person';
 import { relationshipSchema } from '../schemas/relationship';
 
@@ -27,6 +28,40 @@ export function withoutUndefined<T>(value: T): T {
     return result as T;
   }
   return value;
+}
+
+function normalizeEvidenceInput(input: unknown): unknown {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    return input;
+  }
+  const record = { ...(input as Record<string, unknown>) };
+  if (record.personId !== undefined) {
+    if (record.subjectPersonId === undefined) {
+      record.subjectPersonId = record.personId;
+    }
+    delete record.personId;
+  }
+  if (record.relationshipId !== undefined) {
+    if (record.subjectRelationshipId === undefined) {
+      record.subjectRelationshipId = record.relationshipId;
+    }
+    delete record.relationshipId;
+  }
+  return record;
+}
+
+export function evidenceToFirestore(
+  input: unknown,
+  ownerUid: string
+): Record<string, unknown> {
+  const evidence = evidenceSchema.parse(normalizeEvidenceInput(input));
+  return withoutUndefined({ ...evidence, ownerUid });
+}
+
+export function evidenceFromFirestore(
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  return withoutUndefined(evidenceSchema.parse(normalizeEvidenceInput(data)));
 }
 
 export function personToFirestore(

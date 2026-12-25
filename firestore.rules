@@ -73,6 +73,36 @@ service cloud.firestore {
       allow delete: if isSignedIn();
     }
 
+    match /evidence/{evidenceId} {
+      function validEvidence(evidence) {
+        return evidence.keys().hasAll(['evidenceId', 'kind', 'ownerUid'])
+          && evidence.evidenceId is string && evidence.evidenceId.size() > 0
+          && evidence.ownerUid is string && evidence.ownerUid.size() > 0
+          && evidence.kind in ['primary_source', 'record', 'unconfirmed_claim']
+          && (
+            (evidence.kind == 'primary_source'
+              && evidence.keys().hasAll(['reference'])
+              && evidence.reference is string && evidence.reference.size() > 0)
+            || (evidence.kind == 'record'
+              && evidence.keys().hasAll(['recordReference'])
+              && evidence.recordReference is string && evidence.recordReference.size() > 0)
+            || (evidence.kind == 'unconfirmed_claim'
+              && evidence.keys().hasAll(['claim'])
+              && evidence.claim is string && evidence.claim.size() > 0)
+          );
+      }
+
+      allow read: if isSignedIn() && isOwner(resource.data.get('ownerUid', ''));
+      allow create: if isSignedIn()
+        && request.resource.data.get('ownerUid', '') == uid()
+        && validEvidence(request.resource.data);
+      allow update: if isSignedIn()
+        && isOwner(resource.data.get('ownerUid', ''))
+        && isOwner(request.resource.data.get('ownerUid', ''))
+        && validEvidence(request.resource.data);
+      allow delete: if isSignedIn() && isOwner(resource.data.get('ownerUid', ''));
+    }
+
     // Derived read model: projections are written only by privileged
     // backend tooling (service role); clients read them.
     match /searchProjections/{projectionId} {
