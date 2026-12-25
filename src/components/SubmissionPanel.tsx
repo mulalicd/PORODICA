@@ -26,6 +26,7 @@ export interface SubmissionPanelProps {
   currentUserUid: string;
   isAdmin: boolean;
   initialSubmissions?: SubmissionRecord[];
+  onPromoted?: () => void | Promise<void>;
 }
 
 const panelStyle: CSSProperties = {
@@ -119,7 +120,8 @@ export default function SubmissionPanel({
   persons,
   currentUserUid,
   isAdmin,
-  initialSubmissions = []
+  initialSubmissions = [],
+  onPromoted
 }: SubmissionPanelProps) {
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>(initialSubmissions);
   const [targetPersonId, setTargetPersonId] = useState('FAMILY_GENERAL');
@@ -343,6 +345,9 @@ export default function SubmissionPanel({
       }
 
       await batch.commit();
+      if (decision === 'approved') {
+        await onPromoted?.();
+      }
       setNotice(
         decision === 'approved'
           ? 'Prijedlog odobren i automatski upisan u kanonsku kolekciju.'

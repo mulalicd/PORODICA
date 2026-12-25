@@ -449,6 +449,7 @@ export default function Home() {
         }))}
         currentUserUid={user?.uid ?? ''}
         isAdmin={mode === 'owner'}
+        onPromoted={() => { if (user) void refreshData(user); }}
       />
 
       <section>
