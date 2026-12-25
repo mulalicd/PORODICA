@@ -14,7 +14,8 @@ import { collection,
   setDoc,
   updateDoc,
   where, writeBatch } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { db, storage } from '../lib/firebase';
 
 interface PersonOption {
   personId: string;
@@ -201,19 +202,29 @@ export default function SubmissionPanel({
     if (selectedFile) {
       setUploading(true);
       try {
-        const body = new FormData();
-        body.append('file', selectedFile);
-        const res = await fetch('/api/submissions/upload', { method: 'POST', body });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || 'Upload nije uspio.');
-          setUploading(false);
-          return;
+        if (process.env.NEXT_PUBLIC_USE_EMULATORS === 'true') {
+          const body = new FormData();
+          body.append('file', selectedFile);
+          const res = await fetch('/api/submissions/upload', { method: 'POST', body });
+          const data = await res.json();
+          if (!res.ok) {
+            setError(data.error || 'Upload nije uspio.');
+            return;
+          }
+          uploadedUrl = data.url;
+        } else {
+          const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const fileRef = ref(
+            storage,
+            `submissions/${currentUserUid}/${Date.now()}_${safeName}`
+          );
+          await uploadBytes(fileRef, selectedFile, {
+            contentType: selectedFile.type || 'application/octet-stream'
+          });
+          uploadedUrl = await getDownloadURL(fileRef);
         }
-        uploadedUrl = data.url;
-      } catch {
-        setError('Greška u komunikaciji sa lokalnim serverom pri uploadu.');
-        setUploading(false);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Greška pri uploadu fajla.');
         return;
       } finally {
         setUploading(false);
@@ -233,7 +244,7 @@ export default function SubmissionPanel({
       createdAt: new Date().toISOString()
     };
 
-    const cleanRecord: Record<string, unknown> = {
+    const cleanRecord = {
       ...newRecord,
       submittedAt: newRecord.submittedAt || new Date().toISOString()
     };
@@ -242,7 +253,7 @@ export default function SubmissionPanel({
 
     try {
       await setDoc(doc(db, 'submission_queue', newRecord.submissionId), cleanRecord);
-      setSubmissions((prev) => [cleanRecord as SubmissionRecord, ...prev]);
+      setSubmissions((prev) => [cleanRecord, ...prev]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upis prijedloga u Firestore nije uspio.');
       return;

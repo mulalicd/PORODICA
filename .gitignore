@@ -1,6 +1,7 @@
 
 # Privatni lokalni seed podaci (NIKAD ne komitovati)
 local-seed/
+.env.local
 
 node_modules/
 node_modules_old/

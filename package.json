@@ -4,7 +4,8 @@
   "private": true,
   "description": "PoC 1 through PoC 5 for the ROOTS data model using synthetic data only.",
   "scripts": {
-    "dev": "cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 next dev",
+    "build": "next build",
+    "dev": "cross-env NEXT_PUBLIC_USE_EMULATORS=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 next dev",
     "emulators": "firebase emulators:start",
     "test:poc1": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc1.rules.test.js\"",
     "test:poc2": "jest --runInBand tests/poc2.model.test.js",

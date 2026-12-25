@@ -97,13 +97,15 @@ export default function Home() {
   }
 
   async function demoSignIn(asOwner: boolean): Promise<void> {
+    const adminEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL;
+    const adminPassword = process.env.NEXT_PUBLIC_ADMIN_PASSWORD;
+    if (asOwner && (!adminEmail || !adminPassword)) {
+      setMessage('Admin prijava zahtijeva postavljene environment varijable.');
+      return;
+    }
     try {
       const credential = asOwner
-        ? await signInWithEmailAndPassword(
-            auth,
-            process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'admin@roots.local',
-            process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'RootsAdmin2026!'
-          )
+        ? await signInWithEmailAndPassword(auth, adminEmail!, adminPassword!)
         : await signInAnonymously(auth);
       const nextMode = asOwner ? 'owner' : 'unauthorized';
       sessionStorage.setItem('roots_demo_mode', nextMode);
