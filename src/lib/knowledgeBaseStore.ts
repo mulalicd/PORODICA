@@ -85,7 +85,14 @@ export async function saveAdminPerson(input: KnowledgeRecord, ownerUid: string):
   const id = idFor(input, 'personId', 'person');
   const displayName = typeof input.displayName === 'string' ? input.displayName.trim() : '';
   if (!displayName) throw new Error('Ime i prezime su obavezni.');
-  const isLiving = input.isLiving === undefined ? true : Boolean(input.isLiving);
+  const livingStatus = input.livingStatus === 'living' || input.livingStatus === 'deceased' || input.livingStatus === 'unknown'
+    ? input.livingStatus
+    : input.isLiving === false
+      ? 'deceased'
+      : input.isLiving === true
+        ? 'living'
+        : 'unknown';
+  const isLiving = livingStatus === 'deceased' ? false : livingStatus === 'living' ? true : undefined;
   await mergeRecord('persons', id, {
     ...input,
     personId: id,
@@ -95,6 +102,7 @@ export async function saveAdminPerson(input: KnowledgeRecord, ownerUid: string):
     placeholder: input.placeholder ?? false,
     isLiving,
     living: isLiving,
+    livingStatus,
     visibility: input.visibility ?? 'private'
   }, ownerUid);
   await syncProjections([id], ownerUid);

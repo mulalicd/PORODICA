@@ -72,7 +72,7 @@ export function atlasPersonName(person: AtlasRecord): string {
     atlasText(person.displayName) ||
     atlasText(person.name) ||
     atlasText(person.givenName) ||
-    'Unresolved Placeholder'
+    'Nerešena osoba'
   );
 }
 
@@ -94,11 +94,12 @@ export function mapAtlasPeople(records: AtlasRecord[]): AtlasPerson[] {
       record.recordKind === 'placeholder' || record.placeholder === true;
     return {
       id: atlasPersonId(record),
-      name: placeholder ? 'Unresolved Placeholder' : atlasPersonName(record),
+      name: placeholder ? 'Nerešena osoba' : atlasPersonName(record),
       record,
       placeholder,
       living: record.living === true || record.isLiving === true,
       private:
+        record.livingStatus === 'unknown' ||
         record.visibility === 'private' ||
         record.privacyClass === 'private' ||
         record.living === true ||
@@ -135,7 +136,7 @@ export function mapAtlasRelationships(records: AtlasRecord[]): AtlasRelationship
       id: atlasRelationshipId(record),
       fromId,
       toId,
-      type: atlasText(record.relationshipType, 'relationship'),
+      type: atlasText(record.relationshipType, 'veza'),
       role: atlasText(record.role),
       direction,
       kind,
@@ -153,7 +154,7 @@ export function evidenceTitle(evidence: AtlasRecord): string {
     atlasText(evidence.recordReference) ||
     atlasText(evidence.claim) ||
     atlasText(evidence.evidenceId) ||
-    'Synthetic evidence'
+    'Sintetički dokaz'
   );
 }
 
@@ -169,10 +170,23 @@ export function evidenceDescription(evidence: AtlasRecord): string {
 export function evidenceKindLabel(evidence: AtlasRecord): string {
   if (evidence.recordType === 'burial_plot') return 'Grobljanska parcela';
   if (evidence.recordType === 'forensic_correction') return 'Forenzička ispravka';
-  if (evidence.kind === 'primary_source') return 'Primary source';
-  if (evidence.kind === 'record') return 'Record';
-  if (evidence.kind === 'unconfirmed_claim') return 'Unconfirmed claim';
-  return 'Evidence';
+  if (evidence.kind === 'primary_source') return 'Primarni izvor';
+  if (evidence.kind === 'record') return 'Dokumentarni zapis';
+  if (evidence.kind === 'unconfirmed_claim') return 'Nepotvrđena tvrdnja';
+  return 'Dokaz';
+}
+
+export function relationshipTypeLabel(value: unknown): string {
+  const raw = atlasText(value);
+  const labels: Record<string, string> = {
+    marriage: 'Brak',
+    biological: 'Biološka veza',
+    parent: 'Roditelj',
+    partner: 'Partner',
+    child: 'Dijete',
+    relationship: 'Veza'
+  };
+  return labels[raw.toLowerCase()] ?? (raw || 'veza');
 }
 
 export function confidenceBadgeText(value: unknown): string {
@@ -255,6 +269,7 @@ const MEDIA_KEYS = [
   'sourceRef',
   'localPath',
   'sourceFile',
+  'relativePath',
   'storagePath',
   'photo',
   'portrait',
@@ -335,8 +350,7 @@ export function mediaForEvidence(evidence: AtlasRecord[]): AtlasMediaItem[] {
         historicalDate(item.deathDate) ||
         historicalDate(item.burialDate) ||
         historicalDate(item.recordedAt) ||
-        historicalDate(item.date) ||
-        historicalDate(item.submittedAt),
+        historicalDate(item.date),
       location: atlasText(item.location) || atlasText(item.place),
       sourceType: evidenceKindLabel(item),
       kind: isImageMedia(item, source.src, source.imageHint) ? ('image' as const) : ('document' as const),
@@ -584,9 +598,7 @@ export function getConfirmedPersonDate(
       'sourceDate',
       'birthDate',
       'birth',
-      'born',
-      'createdAt',
-      'submittedAt'
+      'born'
     ]));
   return [...personDates, ...evidenceDates].sort((a, b) => a.timestamp - b.timestamp)[0] ?? null;
 }

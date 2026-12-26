@@ -58,34 +58,22 @@ service cloud.firestore {
 
     match /persons/{personId} {
       allow read: if isActiveMember();
-      allow create, update: if isAdmin() ||
-        (isActiveMember() && request.resource.data.ownerUid == request.auth.uid);
-      allow delete: if isAdmin() ||
-        (isActiveMember() && resource.data.ownerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
     }
 
     match /relationships/{relationshipId} {
       allow read: if isActiveMember();
-      allow create, update: if isAdmin() ||
-        (isActiveMember() && request.resource.data.ownerUid == request.auth.uid);
-      allow delete: if isAdmin() ||
-        (isActiveMember() && resource.data.ownerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
     }
 
     match /evidence/{evidenceId} {
       allow read: if isActiveMember();
-      allow create, update: if isAdmin() ||
-        (isActiveMember() && request.resource.data.ownerUid == request.auth.uid);
-      allow delete: if isAdmin() ||
-        (isActiveMember() && resource.data.ownerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
     }
 
     match /searchProjections/{projectionId} {
       allow read: if isActiveMember();
-      allow create, update: if isAdmin() ||
-        (isActiveMember() && request.resource.data.ownerUid == request.auth.uid);
-      allow delete: if isAdmin() ||
-        (isActiveMember() && resource.data.ownerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
     }
 
     match /submission_queue/{submissionId} {

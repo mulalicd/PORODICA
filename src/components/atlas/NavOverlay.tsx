@@ -76,8 +76,8 @@ export default function NavOverlay({
         ))}
       </nav>
       <div className="atlas-nav-overlay-footer">
-        <button type="button" className="atlas-button atlas-button-ghost" onClick={() => onNavigate('exports')}>Export / Print</button>
-        <button type="button" className="atlas-button atlas-button-ghost" onClick={onToggleTheme}>Dark / Light</button>
+        {isAdmin ? <button type="button" className="atlas-button atlas-button-ghost" onClick={() => onNavigate('exports')}>Izvoz / Štampa</button> : null}
+        <button type="button" className="atlas-button atlas-button-ghost" onClick={onToggleTheme}>Tamna / Svijetla</button>
         <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onSignOut()}>Odjavi se</button>
       </div>
     </div>

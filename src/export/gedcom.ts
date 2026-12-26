@@ -57,7 +57,7 @@ function reasonFor(
     field === 'placeholderStatus' &&
     record.placeholderStatus === 'unresolved'
   ) {
-    return 'Unresolved placeholders require native canonical preservation';
+    return 'Nerešene osobe zahtijevaju izvorno čuvanje u kanonskom zapisu';
   }
   if (
     entityType === 'person' &&
@@ -65,12 +65,12 @@ function reasonFor(
       (key) => field === key || field.startsWith(`${key}.`)
     )
   ) {
-    return 'Privacy and authorization metadata are not mapped by the minimal GEDCOM stub';
+    return 'Privatnosne i autorizacijske metapodatke minimalni GEDCOM izvoz ne mapira';
   }
   if (entityType === 'evidence' && field === 'kind' && record.kind === 'unconfirmed_claim') {
-    return 'Unconfirmed claims are not mapped by the minimal GEDCOM stub';
+    return 'Nepotvrđene tvrdnje minimalni GEDCOM izvoz ne mapira';
   }
-  return 'Field is not mapped by the minimal GEDCOM stub';
+  return 'Polje minimalni GEDCOM izvoz ne mapira';
 }
 
 function entriesForRecord(
@@ -98,7 +98,7 @@ function entriesForRecord(
 
 function entityId(record: CanonicalRecord, key: string): string {
   const value = record[key];
-  return typeof value === 'string' && value.length > 0 ? value : '<unknown>';
+  return typeof value === 'string' && value.length > 0 ? value : '<nepoznato>';
 }
 
 function escapeGedcom(value: string): string {
@@ -168,7 +168,7 @@ export function generateGedcomExport(scope: CanonicalScope, exportedAt: string):
     const name =
       typeof person.displayName === 'string' && person.displayName.length > 0
         ? person.displayName
-        : 'Unresolved Placeholder';
+        : 'Nerešena osoba';
     lines.push(
       `0 @I${index + 1}@ INDI`,
       `1 NAMS ${escapeGedcom(name)}`,

@@ -5,6 +5,7 @@ const {
   getAtlasBranches,
   getAtlasGenerations,
   getOldestFamilyPersonWithDate,
+  getConfirmedPersonDate,
   getOldestPerson,
   getRelatedPersonIds,
   getSpotlightRelation,
@@ -71,7 +72,14 @@ const relationships = mapAtlasRelationships([
 
 test('maps unresolved placeholders without inventing an identity', () => {
   const placeholder = people.find((person) => person.id === 'person-3');
-  expect(placeholder).toMatchObject({ placeholder: true, name: 'Unresolved Placeholder' });
+  expect(placeholder).toMatchObject({ placeholder: true, name: 'Nerešena osoba' });
+});
+
+test('keeps unknown living status private without marking the person as living', () => {
+  const [person] = mapAtlasPeople([
+    { personId: 'person-unknown', displayName: 'Test Unknown', livingStatus: 'unknown', visibility: 'public' }
+  ]);
+  expect(person).toMatchObject({ living: false, private: true });
 });
 
 test('keeps directed parent and child endpoints', () => {
@@ -356,4 +364,30 @@ test('keeps partners on one row after the ELK layout', async () => {
   const layout = await layoutAtlasPeople(couplePeople, coupleRelationships);
   expect(layout.get('p1').y).toBe(layout.get('p2').y);
   expect(Math.abs(layout.get('p2').x - layout.get('p1').x)).toBe(ATLAS_NODE_WIDTH + ATLAS_PARTNER_GAP);
+});
+
+test('resolves relativePath media through the authenticated local media endpoint', () => {
+  const [person] = mapAtlasPeople([
+    { personId: 'person-relative', displayName: 'Test Relative', relativePath: 'archive/photo.jpg' }
+  ]);
+  const media = mediaForPerson([], person);
+  expect(media.map((item) => item.src)).toContain('/api/local-media?file=archive%2Fphoto.jpg');
+});
+
+test('ignores import timestamps when selecting a confirmed historical date', () => {
+  const [person] = mapAtlasPeople([
+    { personId: 'person-date', displayName: 'Test Date', branchScope: 'Mulalić' }
+  ]);
+  const importOnly = [{
+    evidenceId: 'ev-import',
+    subjectPersonId: 'person-date',
+    kind: 'record',
+    createdAt: '2026-12-25T20:55:30.577Z',
+    submittedAt: '2026-12-25T20:55:30.577Z'
+  }];
+  expect(getConfirmedPersonDate(person, importOnly)).toBeNull();
+  expect(getConfirmedPersonDate(person, [{
+    ...importOnly[0],
+    eventDate: '1926-04-14'
+  }])?.date).toBe('1926-04-14');
 });

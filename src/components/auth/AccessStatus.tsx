@@ -36,7 +36,7 @@ export default function AccessStatus({
           <span><strong>Porodica</strong></span>
         </div>
         <button type="button" className="atlas-theme-toggle" onClick={onToggleTheme}>
-          Dark / Light
+          Tamna / Svijetla
         </button>
       </header>
       <section className="access-status-card">
@@ -59,11 +59,11 @@ export default function AccessStatus({
         </div>
         <p className="auth-gate-note">
           {pending
-            ? 'Stablo, osobe i dokumenti su blokirani dok status ne postane active.'
+            ? 'Stablo, osobe i dokumenti su blokirani dok status ne postane aktivan.'
             : 'Za ponovno razmatranje zahtjeva kontaktirajte administratora arhiva.'}
         </p>
       </section>
-      <footer className="auth-gate-footer atlas-mono">ACTA NON VERBA · PRIVATE BY DEFAULT</footer>
+      <footer className="auth-gate-footer atlas-mono">ACTA NON VERBA · PRIVATNO PO ZADANOM</footer>
     </main>
   );
 }

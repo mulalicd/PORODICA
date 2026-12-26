@@ -7,7 +7,7 @@ export const personSchema = z
     personId: z.string().min(1),
     recordKind: z.enum(['real', 'placeholder']).default('real'),
     placeholderStatus: z.enum(['unresolved', 'resolved']).optional(),
-    isLiving: z.boolean(),
+    isLiving: z.boolean().optional(),
     visibility: visibilitySchema.default('private'),
     ownerUid: z.string().min(1).optional(),
     displayName: z.string().optional()

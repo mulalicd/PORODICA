@@ -1,10 +1,11 @@
 const {
   cardinalityToRules,
+  personFromFirestore,
   personToFirestore,
   projectionInputFromPerson,
   relationshipToFirestore
 } = require('../src/lib/mappers');
-const { assertScopeOwner } = require('../src/lib/access');
+const { assertScopeOwner, canAccessResource } = require('../src/lib/access');
 const { findPersonById } = require('../src/lib/personLookup');
 
 test('maps a living synthetic person to Firestore rules fields', () => {
@@ -26,6 +27,19 @@ test('maps a living synthetic person to Firestore rules fields', () => {
     ownerUid: 'owner-1',
     placeholder: false
   });
+});
+
+test('keeps unknown living status authoritative over stale flags', () => {
+  const data = {
+    personId: 'person-unknown',
+    name: 'Test Unknown',
+    livingStatus: 'unknown',
+    isLiving: true,
+    living: true,
+    visibility: 'private'
+  };
+  expect(personFromFirestore(data).isLiving).toBeUndefined();
+  expect(projectionInputFromPerson(data).isLiving).toBeUndefined();
 });
 
 test('maps an unresolved placeholder without inventing a name', () => {
@@ -171,4 +185,21 @@ test('uses fallback lookup and reports missing people without throwing', async (
 
   expect(found?.id).toBe('person-2');
   expect(missing).toBeNull();
+});
+
+test('allows admin or resource owner and rejects another active member', () => {
+  expect(canAccessResource({ uid: 'admin-1', role: 'admin' }, 'owner-1')).toBe(true);
+  expect(canAccessResource({ uid: 'owner-1', role: 'member' }, 'owner-1')).toBe(true);
+  expect(canAccessResource({ uid: 'member-2', role: 'member' }, 'owner-1')).toBe(false);
+});
+
+test('allows admin export scope while preserving member scope checks', () => {
+  const scope = {
+    persons: [{ personId: 'person-1', ownerUid: 'owner-1', isLiving: true, visibility: 'private' }],
+    relationships: [],
+    evidence: [],
+    searchProjections: []
+  };
+  expect(() => assertScopeOwner(scope, 'admin-1', 'admin')).not.toThrow();
+  expect(() => assertScopeOwner(scope, 'member-2', 'member')).toThrow('Forbidden');
 });

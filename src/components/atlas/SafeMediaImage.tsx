@@ -34,7 +34,7 @@ export default function SafeMediaImage({
       alt={alt}
       className={className}
       onError={() => {
-        console.warn('[Porodica] Media image failed to load', { mediaId: item?.id ?? 'unknown' });
+        console.warn('[Porodica] Slika se nije učitala', { mediaId: item?.id ?? 'unknown' });
         setFailed(true);
       }}
     />

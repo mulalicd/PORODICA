@@ -28,6 +28,7 @@ export const metadata: Metadata = {
   title: 'Porodica',
   description: 'Digitalni porodični atlas, arhivski zapisi i dokazi',
   icons: [
+    { url: '/logo.png', type: 'image/png' },
     { url: '/Favicon.png', type: 'image/png' },
     { url: '/favicon.svg', type: 'image/svg+xml' }
   ]

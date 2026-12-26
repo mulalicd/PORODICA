@@ -62,7 +62,7 @@ export default function AtlasHeader({
         <span className="atlas-local-time atlas-mono" suppressHydrationWarning>{localLabel || 'Lokalno vrijeme'}</span>
         <span className={`atlas-role ${isAdmin ? 'atlas-role-owner' : ''}`}>{roleLabel}</span>
         <button type="button" className="atlas-theme-toggle" onClick={onToggleTheme} aria-label="Prekidač teme">
-          Dark / Light
+          Tamna / Svijetla
         </button>
         <button type="button" className="atlas-button atlas-button-ghost" onClick={onOpenNav} aria-label="Otvori navigaciju">Meni</button>
         {signedIn ? <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onSignOut()}>Odjavi se</button> : null}

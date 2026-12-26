@@ -12,7 +12,7 @@ import {
   updateAppUser,
   type AdminOverview
 } from '../../lib/admin';
-import type { AppUserRecord } from '../../lib/governance';
+import type { AppUserRecord, AppUserStatus } from '../../lib/governance';
 
 export interface AdminWorkspaceProps {
   currentUser: User;
@@ -26,6 +26,14 @@ type UserAction = 'approve' | 'reject' | 'remove' | 'suspend' | 'reactivate';
 
 function dateLabel(value?: string): string {
   return value ? value.slice(0, 10) : 'Datum nije zapisan';
+}
+
+function statusLabel(status: AppUserStatus): string {
+  if (status === 'active') return 'aktivan';
+  if (status === 'pending') return 'na čekanju';
+  if (status === 'rejected') return 'odbijen';
+  if (status === 'suspended') return 'suspendovan';
+  return 'povučen';
 }
 
 export default function AdminWorkspace({
@@ -54,8 +62,8 @@ export default function AdminWorkspace({
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (appUser.role === 'admin' && appUser.status === 'active') void load();
+  }, [load, appUser.role, appUser.status]);
 
   const stats = useMemo(() => {
     const users = overview?.users ?? [];
@@ -64,7 +72,7 @@ export default function AdminWorkspace({
       { label: 'Veze', value: overview?.relationships.length ?? 0 },
       { label: 'Dokazi', value: overview?.evidence.length ?? 0 },
       { label: 'Korisnici', value: users.length },
-      { label: 'Pending zahtjevi', value: users.filter((user) => user.status === 'pending').length, accent: true },
+      { label: 'Zahtjevi na čekanju', value: users.filter((user) => user.status === 'pending').length, accent: true },
       { label: 'Aktivni članovi', value: users.filter((user) => user.status === 'active' && user.role === 'member').length },
       { label: 'Prijedlozi na čekanju', value: overview?.submissions.filter((submission) => submission.status === 'pending').length ?? 0 }
     ];
@@ -72,7 +80,7 @@ export default function AdminWorkspace({
 
   async function runUserAction(uid: string, action: UserAction): Promise<void> {
     if (uid === currentUser.uid && (action === 'remove' || action === 'suspend' || action === 'reject')) {
-      setError('Ne možete ukloniti ili suspendovati vlastiti admin nalog.');
+      setError('Ne možete ukloniti ili suspendovati vlastiti administratorski nalog.');
       return;
     }
     setBusyUid(uid);
@@ -101,7 +109,7 @@ export default function AdminWorkspace({
 
   async function changeRole(uid: string, role: 'member' | 'admin'): Promise<void> {
     if (uid === currentUser.uid && role !== 'admin') {
-      setError('Ne možete ukloniti vlastitu admin ulogu.');
+      setError('Ne možete ukloniti vlastitu administratorsku ulogu.');
       return;
     }
     setBusyUid(uid);
@@ -118,17 +126,26 @@ export default function AdminWorkspace({
 
   const pendingUsers = overview?.users.filter((user) => user.status === 'pending') ?? [];
 
+  if (appUser.role !== 'admin' || appUser.status !== 'active') {
+    return (
+      <main className="atlas-admin-workspace" aria-label="Administrativni workspace">
+        <p className="atlas-muted">Nemate pristup administrativnom workspace-u.</p>
+        <button type="button" className="atlas-button atlas-button-ghost" onClick={onBack}>Povratak na Atlas</button>
+      </main>
+    );
+  }
+
   return (
-    <main className="atlas-admin-workspace" aria-label="Admin workspace">
+    <main className="atlas-admin-workspace" aria-label="Administrativni workspace">
       <div className="atlas-section-heading atlas-admin-heading">
         <div>
-          <span className="atlas-eyebrow">Lumora · Admin workspace</span>
+          <span className="atlas-eyebrow">Porodica · Administrativni workspace</span>
           <h1><RevealText>Upravljanje arhivom</RevealText></h1>
-          <p className="atlas-muted">Dobrodošli, {appUser.displayName || appUser.email}. Samo aktivni administrator vidi ovaj workspace.</p>
+          <p className="atlas-muted">Dobrodošli, {appUser.displayName || appUser.email}. Samo aktivni administrator vidi ovaj radni prostor.</p>
         </div>
         <div className="atlas-button-row">
           <button type="button" className="atlas-button atlas-button-ghost" onClick={onBack}>Povratak na Atlas</button>
-          <button type="button" className="atlas-button atlas-button-primary" onClick={onExport}>Export / Print</button>
+          <button type="button" className="atlas-button atlas-button-primary" onClick={onExport}>Izvoz / Štampa</button>
           {appUser.role === 'admin' && appUser.status === 'active' ? (
             <button type="button" className="atlas-button atlas-button-ghost" aria-pressed={knowledgeOpen} onClick={() => setKnowledgeOpen(!knowledgeOpen)}>
               {knowledgeOpen ? 'Pregled arhiva' : 'Uređivanje baze'}
@@ -157,8 +174,8 @@ export default function AdminWorkspace({
         <>
       <section className="atlas-admin-section" aria-labelledby="pending-access-title">
         <div className="atlas-section-heading">
-          <div><span className="atlas-eyebrow">Zahtjevi za pristup</span><h2 id="pending-access-title">Pending registracije</h2></div>
-          <span className="atlas-badge atlas-badge-warning"><CountUp value={pendingUsers.length} /> pending</span>
+          <div><span className="atlas-eyebrow">Zahtjevi za pristup</span><h2 id="pending-access-title">Registracije na čekanju</h2></div>
+          <span className="atlas-badge atlas-badge-warning"><CountUp value={pendingUsers.length} /> na čekanju</span>
         </div>
         {pendingUsers.length === 0 ? <p className="atlas-muted">Nema novih zahtjeva za pristup.</p> : (
           <div className="atlas-admin-user-list">
@@ -183,10 +200,10 @@ export default function AdminWorkspace({
             const self = user.uid === currentUser.uid;
             return (
               <article className="atlas-admin-user-card" key={user.uid}>
-                <div><strong>{user.displayName || user.email || user.uid}{self ? ' · Vi' : ''}</strong><span className="atlas-mono">{user.email}</span><small className="atlas-mono">{user.uid} · {user.status}</small></div>
+                <div><strong>{user.displayName || user.email || user.uid}{self ? ' · Vi' : ''}</strong><span className="atlas-mono">{user.email}</span><small className="atlas-mono">{user.uid} · {statusLabel(user.status)}</small></div>
                 <div className="atlas-admin-user-controls">
-                  <label>I uloga<select value={user.role} disabled={self || busyUid === user.uid} onChange={(event) => void changeRole(user.uid, event.target.value as 'member' | 'admin')}><option value="member">member</option><option value="admin">admin</option></select></label>
-                  <span className={`atlas-badge ${user.status === 'active' ? 'atlas-badge-private' : 'atlas-badge-warning'}`}>{user.status}</span>
+                  <label>Uloga<select value={user.role} disabled={self || busyUid === user.uid} onChange={(event) => void changeRole(user.uid, event.target.value as 'member' | 'admin')}><option value="member">član</option><option value="admin">administrator</option></select></label>
+                  <span className={`atlas-badge ${user.status === 'active' ? 'atlas-badge-private' : 'atlas-badge-warning'}`}>{statusLabel(user.status)}</span>
                   {user.status === 'active' ? (
                     <button type="button" className="atlas-button atlas-button-ghost" disabled={self || busyUid === user.uid} onClick={() => void runUserAction(user.uid, 'suspend')}>Suspenduj</button>
                   ) : (
@@ -194,7 +211,7 @@ export default function AdminWorkspace({
                   )}
                   <button type="button" className="atlas-button atlas-button-ghost" disabled={self || busyUid === user.uid} onClick={() => void runUserAction(user.uid, 'remove')}>Ukloni</button>
                 </div>
-                {self ? <small className="atlas-muted">Zaštita: vlastitu admin/active ulogu ne možete ukloniti.</small> : null}
+                {self ? <small className="atlas-muted">Zaštita: vlastitu administrator/aktivan ulogu ne možete ukloniti.</small> : null}
               </article>
             );
           })}
@@ -202,7 +219,7 @@ export default function AdminWorkspace({
       </section>
 
       <section className="atlas-admin-section" aria-labelledby="moderation-title">
-        <div className="atlas-section-heading"><div><span className="atlas-eyebrow">Submissions</span><h2 id="moderation-title">Moderacija prijedloga</h2></div></div>
+        <div className="atlas-section-heading"><div><span className="atlas-eyebrow">Prijedlozi</span><h2 id="moderation-title">Moderacija prijedloga</h2></div></div>
         {overview ? (
           <SubmissionPanel
             persons={overview.persons.map((person) => ({
@@ -223,7 +240,7 @@ export default function AdminWorkspace({
 
       <section className="atlas-admin-section atlas-admin-quick-actions" aria-label="Brze akcije">
         <button type="button" className="atlas-button atlas-button-primary" onClick={onBack}>Digitalni Porodični Atlas</button>
-        <button type="button" className="atlas-button atlas-button-ghost" onClick={onExport}>Export / Print alati</button>
+        <button type="button" className="atlas-button atlas-button-ghost" onClick={onExport}>Izvoz / Štampa alati</button>
         <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void load()}>Pregled sistema</button>
       </section>
     </main>

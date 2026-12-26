@@ -3,7 +3,7 @@ export interface SearchPersonInput {
   displayName?: string;
   givenName?: string;
   familyName?: string;
-  isLiving: boolean;
+  isLiving?: boolean;
   visibility?: 'private' | 'authorized_disclosure' | 'public';
   branchScope?: string;
 }

@@ -6,6 +6,7 @@ import VerificationSeal from './VerificationSeal';
 import {
   evidenceForPersonWithRelationships,
   evidenceKindLabel,
+  relationshipTypeLabel,
   confidenceBadgeText,
   evidenceEventDate,
   historicalDate,
@@ -114,7 +115,7 @@ export default function PersonInspector({
               onClick={() => onSelectPerson(id)}
             >
               {personName(id)}
-              <span className="atlas-mono">{relationship.type}</span>
+              <span className="atlas-mono">{relationshipTypeLabel(relationship.type)}</span>
             </button>
           ))}
         </div>
@@ -123,10 +124,10 @@ export default function PersonInspector({
   }
 
   return (
-    <aside className={`atlas-inspector${closing ? ' atlas-inspector-closing' : ''}`} aria-label={`Inspector: ${person.name}`}>
+    <aside className={`atlas-inspector${closing ? ' atlas-inspector-closing' : ''}`} aria-label={`Panel osobe: ${person.name}`}>
       <div className="atlas-inspector-topline">
         <span className="atlas-eyebrow">Inspektor osobe</span>
-        <button type="button" className="atlas-icon-button" onClick={onClose} aria-label="Zatvori inspector">×</button>
+        <button type="button" className="atlas-icon-button" onClick={onClose} aria-label="Zatvori panel">×</button>
       </div>
       <section className="atlas-inspector-card atlas-inspector-profile">
         <div className="atlas-portrait" aria-hidden="true">
@@ -146,7 +147,7 @@ export default function PersonInspector({
             <span className="atlas-badge atlas-badge-private">OD-01 · {person.private ? 'Privatno' : 'Javno'}</span>
             {person.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence" title={person.confidenceLabel}>{confidenceBadgeText(person.confidenceLabel)}</span> : null}
             {person.burialPlot ? <span className="atlas-badge atlas-badge-neutral">{person.burialPlot}</span> : null}
-            {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09 · Unresolved</span> : null}
+            {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09 · Nerešeno</span> : null}
           </div>
         </div>
         {person.record.description || person.record.biography ? (

@@ -134,3 +134,15 @@ test('preserves existing ownership and reports projection authorization errors',
   expect(firestore.setDoc.mock.calls[0][1].ownerUid).toBe('other-owner');
   expect(result.projectionErrors).toContain('Forbidden');
 });
+
+test('keeps unknown living status without setting a living flag', async () => {
+  await saveAdminPerson({
+    personId: 'person-unknown',
+    displayName: 'Test Unknown',
+    livingStatus: 'unknown'
+  }, 'admin-1');
+  const record = firestore.setDoc.mock.calls[0][1];
+  expect(record.livingStatus).toBe('unknown');
+  expect(record.isLiving).toBeUndefined();
+  expect(record.living).toBeUndefined();
+});

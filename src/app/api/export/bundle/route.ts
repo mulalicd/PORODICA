@@ -6,16 +6,16 @@ import type { CanonicalScope } from '../../../../export/bundle';
 import { assertScopeOwner } from '../../../../lib/access';
 import {
   errorResponse,
-  requireActiveUser
+  requireAdmin
 } from '../../../../lib/server/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const { uid } = await requireActiveUser(request);
+    const user = await requireAdmin(request);
     const scope = (await request.json()) as CanonicalScope;
-    assertScopeOwner(scope, uid);
+    assertScopeOwner(scope, user.uid, user.role);
     const body = serializeExportBundle(
       createExportBundle(scope, new Date().toISOString())
     );

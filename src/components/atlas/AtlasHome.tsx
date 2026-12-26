@@ -13,6 +13,7 @@ import ExportWorkspace from './ExportWorkspace';
 import AtlasHeader, { type AtlasWorkspace } from './AtlasHeader';
 import NavOverlay from './NavOverlay';
 import VerificationSeal from './VerificationSeal';
+import LegalFooter from './LegalFooter';
 import FamilyAtlas, {
   type AtlasFocusRequest,
   type AtlasTheme
@@ -117,7 +118,7 @@ export default function AtlasHome({
     [recentEvidence]
   );
   const isAdmin = appUser.role === 'admin' && appUser.status === 'active';
-  const roleLabel = isAdmin ? 'Owner / Admin' : 'Active Member';
+  const roleLabel = isAdmin ? 'Vlasnik / Administrator' : 'Aktivni član';
   const friendlyMessage = message.length > 180
     ? 'Došlo je do greške. Provjerite unos i pokušajte ponovo.'
     : message;
@@ -155,12 +156,12 @@ export default function AtlasHome({
   }
 
   function personOptionLabel(person: AtlasRecord): string {
-    return `${String(person.displayName ?? person.name ?? 'Unresolved Placeholder')} (${String(person.personId ?? '')})`;
+    return `${String(person.displayName ?? person.name ?? 'Nerešena osoba')} (${String(person.personId ?? '')})`;
   }
 
   function relationshipOptionLabel(relationship: AtlasRecord): string {
-    const from = String(relationship.fromPersonId ?? relationship.fromId ?? 'unknown');
-    const to = String(relationship.toPersonId ?? relationship.toId ?? 'unknown');
+    const from = String(relationship.fromPersonId ?? relationship.fromId ?? 'nepoznato');
+    const to = String(relationship.toPersonId ?? relationship.toId ?? 'nepoznato');
     return `${String(relationship.relationshipId ?? '')} (${from} → ${to})`;
   }
 
@@ -188,7 +189,7 @@ export default function AtlasHome({
       />
       {friendlyMessage ? <p className="atlas-message no-print" role="alert">{friendlyMessage}</p> : null}
 
-      {workspace === 'admin' ? (
+      {workspace === 'admin' && isAdmin ? (
         <AdminWorkspace
           currentUser={user!}
           appUser={appUser}
@@ -196,7 +197,7 @@ export default function AtlasHome({
           onExport={() => setWorkspace('exports')}
           onPromoted={onPromoted}
         />
-      ) : workspace === 'exports' ? (
+      ) : workspace === 'exports' && isAdmin ? (
         <ExportWorkspace
           scope={scope}
           canExport={isAdmin}
@@ -261,7 +262,7 @@ export default function AtlasHome({
             <select aria-label="Filter osoba" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
               <option value="all">Sve osobe</option>
               <option value="living">Žive osobe</option>
-              <option value="placeholder">Unresolved placeholderi</option>
+              <option value="placeholder">Nerešene osobe</option>
               <option value="private">Privatni zapisi</option>
             </select>
           </form>
@@ -309,10 +310,10 @@ export default function AtlasHome({
           <span className="atlas-eyebrow">Arhivski metapodaci</span>
           <h2>Kanonski opseg</h2>
           <dl className="atlas-metadata-list">
-            <div><dt>persons</dt><dd className="atlas-mono"><CountUp value={scope.persons.length} /></dd></div>
-            <div><dt>relationships</dt><dd className="atlas-mono"><CountUp value={scope.relationships.length} /></dd></div>
-            <div><dt>evidence</dt><dd className="atlas-mono"><CountUp value={scope.evidence.length} /></dd></div>
-            <div><dt>searchProjections</dt><dd className="atlas-mono"><CountUp value={scope.searchProjections.length} /></dd></div>
+            <div><dt>Osobe</dt><dd className="atlas-mono"><CountUp value={scope.persons.length} /></dd></div>
+            <div><dt>Veze</dt><dd className="atlas-mono"><CountUp value={scope.relationships.length} /></dd></div>
+            <div><dt>Dokazi</dt><dd className="atlas-mono"><CountUp value={scope.evidence.length} /></dd></div>
+            <div><dt>Projekcije pretrage</dt><dd className="atlas-mono"><CountUp value={scope.searchProjections.length} /></dd></div>
           </dl>
           <p className="atlas-mono atlas-metadata-foot">ACTA NON VERBA · OD-01 · OD-09 · OD-10 · OD-12 · OD-16A</p>
         </section>
@@ -329,73 +330,75 @@ export default function AtlasHome({
         />
       </div>
 
-      <section className="atlas-archive no-print" id="atlas-archive" aria-label="Arhivski alati">
+      <section className="atlas-archive no-print" id="atlas-archive" aria-label="Arhiv i dokumenti">
         <div className="atlas-section-heading">
-          <div><span className="atlas-eyebrow">Arhivski alati</span><h2>Upravljanje zapisima</h2></div>
-          <p>Sintetički podaci · bez live Firebase zavisnosti u PoC okruženju</p>
+          <div><span className="atlas-eyebrow">Arhiv i dokumenti</span><h2>Pregled zapisa</h2></div>
+          <p>Sintetički podaci · bez produkcijske Firebase zavisnosti u PoC okruženju</p>
         </div>
+        {isAdmin ? (
         <div className="atlas-tool-grid">
           <details className="atlas-tool-card">
-            <summary>Add synthetic person</summary>
+            <summary>Dodaj sintetičku osobu</summary>
             <form onSubmit={onAddPerson} className="atlas-form">
-              <label>Display name<input name="displayName" type="text" /></label>
-              <label className="atlas-check"><input name="isLiving" type="checkbox" defaultChecked /> isLiving</label>
-              <label className="atlas-check"><input name="placeholder" type="checkbox" /> unresolved placeholder</label>
-              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Add person</button>
+              <label>Ime i prezime<input name="displayName" type="text" /></label>
+              <label className="atlas-check"><input name="isLiving" type="checkbox" defaultChecked /> Status života</label>
+              <label className="atlas-check"><input name="placeholder" type="checkbox" /> neriješena osoba</label>
+              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Dodaj osobu</button>
             </form>
           </details>
           <details className="atlas-tool-card">
-            <summary>Add directed relationship</summary>
+            <summary>Dodaj usmjerenu vezu</summary>
             <form onSubmit={onAddRelationship} className="atlas-form">
-              <input name="fromPersonId" placeholder="fromPersonId" required />
-              <input name="toPersonId" placeholder="toPersonId" required />
+              <input name="fromPersonId" placeholder="ID prve osobe" required />
+              <input name="toPersonId" placeholder="ID druge osobe" required />
               <select name="direction" defaultValue="parent_to_child">
-                <option value="parent_to_child">parent_to_child</option>
-                <option value="child_to_parent">child_to_parent</option>
+                <option value="parent_to_child">roditelj → dijete</option>
+                <option value="child_to_parent">dijete → roditelj</option>
               </select>
               <input name="role" defaultValue="parent" required />
               <input name="relationshipType" defaultValue="biological" required />
               <select name="cardinality" defaultValue="one-to-one">
-                <option value="one-to-one">one-to-one</option>
-                <option value="one-to-many">one-to-many</option>
-                <option value="many-to-many">many-to-many</option>
+                <option value="one-to-one">jedan-na-jedan</option>
+                <option value="one-to-many">jedan-na-više</option>
+                <option value="many-to-many">više-na-više</option>
               </select>
-              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Add relationship</button>
+              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Dodaj vezu</button>
             </form>
           </details>
           <details className="atlas-tool-card">
-            <summary>Add evidence</summary>
+            <summary>Dodaj dokaz</summary>
             <form onSubmit={onAddEvidence} className="atlas-form">
-              <label>Evidence type
+              <label>Tip dokaza
                 <select name="kind" defaultValue="primary_source">
-                  <option value="primary_source">Primary source</option>
-                  <option value="record">Record</option>
-                  <option value="unconfirmed_claim">Unconfirmed claim</option>
+                  <option value="primary_source">Primarni izvor</option>
+                  <option value="record">Dokumentarni zapis</option>
+                  <option value="unconfirmed_claim">Nepotvrđena tvrdnja</option>
                 </select>
               </label>
-              <label>Title<input name="title" type="text" /></label>
-              <label>Description<textarea name="description" rows={3} /></label>
-              <label>Reference / claim / record reference<input name="reference" type="text" /></label>
+              <label>Naslov<input name="title" type="text" /></label>
+              <label>Opis<textarea name="description" rows={3} /></label>
+              <label>Referenca / tvrdnja / referenca zapisa<input name="reference" type="text" /></label>
               <label>Person
                 <select name="personId" defaultValue="">
-                  <option value="">No person</option>
+                  <option value="">Bez osobe</option>
                   {scope.persons.map((person, index) => <option key={String(person.personId ?? index)} value={String(person.personId ?? '')}>{personOptionLabel(person)}</option>)}
                 </select>
               </label>
               <label>Relationship
                 <select name="relationshipId" defaultValue="">
-                  <option value="">No relationship</option>
+                  <option value="">Bez veze</option>
                   {scope.relationships.map((relationship, index) => <option key={String(relationship.relationshipId ?? index)} value={String(relationship.relationshipId ?? '')}>{relationshipOptionLabel(relationship)}</option>)}
                 </select>
               </label>
-              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Add evidence</button>
+              <button type="submit" className="atlas-button atlas-button-primary" disabled={!isAdmin}>Dodaj dokaz</button>
             </form>
           </details>
         </div>
+        ) : null}
 
-        <div className="atlas-archive-columns">
+        <div className={`atlas-archive-columns${isAdmin ? '' : ' atlas-archive-columns-single'}`}>
           <section className="atlas-tool-card" id="atlas-gallery">
-            <div className="atlas-section-heading"><h3>Evidence arhiv</h3><span className="atlas-mono">{scope.evidence.length} zapisa</span></div>
+            <div className="atlas-section-heading"><h3>Arhiv dokaza</h3><span className="atlas-mono">{scope.evidence.length} zapisa</span></div>
             {scope.evidence.length === 0 ? <p className="atlas-muted">Nema sintetičkih dokaza.</p> : (
               <div className="atlas-evidence-list">
                 {scope.evidence.map((item, index) => (
@@ -413,28 +416,27 @@ export default function AtlasHome({
               </div>
             )}
           </section>
+          {isAdmin ? (
           <section className="atlas-tool-card atlas-export-card">
-            <div className="atlas-section-heading"><h3>Export</h3><span className="atlas-eyebrow">OD-16A</span></div>
-            <p>Lossless canonical bundle i sekundarni GEDCOM export sa loss-report manifestom.</p>
+            <div className="atlas-section-heading"><h3>Izvoz</h3><span className="atlas-eyebrow">OD-16A</span></div>
+            <p>Kanonski JSON bundle bez gubitaka i sekundarni GEDCOM izvoz sa loss-report manifestom.</p>
             <div className="atlas-button-row">
-              <button type="button" className="atlas-button atlas-button-primary" onClick={() => void onDownloadExport('bundle')} disabled={!isAdmin}>Download Lossless JSON Bundle</button>
-              <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onDownloadExport('gedcom')} disabled={!isAdmin}>Download GEDCOM + loss-report.json</button>
+              <button type="button" className="atlas-button atlas-button-primary" onClick={() => void onDownloadExport('bundle')} disabled={!isAdmin}>Preuzmi JSON bundle bez gubitaka</button>
+              <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onDownloadExport('gedcom')} disabled={!isAdmin}>Preuzmi GEDCOM + loss-report.json</button>
             </div>
             <div className="atlas-canonical-counts">
-              <span className="atlas-eyebrow">Canonical scope counts</span>
-              <p className="atlas-mono">Persons: {scope.persons.length}; relationships: {scope.relationships.length}; evidence: {scope.evidence.length}; projections: {scope.searchProjections.length}</p>
+              <span className="atlas-eyebrow">Brojači kanonskog opsega</span>
+              <p className="atlas-mono">Osobe: {scope.persons.length}; veze: {scope.relationships.length}; dokazi: {scope.evidence.length}; projekcije: {scope.searchProjections.length}</p>
             </div>
           </section>
+          ) : null}
         </div>
         <div className="atlas-submissions">{submissionPanel}</div>
       </section>
         </>
       )}
 
-      <footer className="atlas-footer no-print">
-        <span>Porodica · Digitalni atlas</span>
-        <span className="atlas-mono">Burger / Mulalić · Acta non verba</span>
-      </footer>
+      <LegalFooter />
     </div>
   );
 }

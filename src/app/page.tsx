@@ -175,7 +175,7 @@ export default function Home() {
       if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
       setScope(emptyScope);
       setResults([]);
-      setMessage(error instanceof Error ? error.message : 'Unable to load data');
+      setMessage(error instanceof Error ? error.message : 'Podaci se ne mogu učitati');
     }
   }
 
@@ -271,7 +271,7 @@ export default function Home() {
       form.reset();
       await refreshData(user, appUser);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add person');
+      setMessage(error instanceof Error ? error.message : 'Osoba se ne može dodati');
     }
   }
 
@@ -303,7 +303,7 @@ export default function Home() {
       form.reset();
       await refreshData(user, appUser);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add relationship');
+      setMessage(error instanceof Error ? error.message : 'Veza se ne može dodati');
     }
   }
 
@@ -320,9 +320,9 @@ export default function Home() {
     const reference = String(data.get('reference') ?? '').trim();
     try {
       if ((!personId && !relationshipId) || (personId && relationshipId)) {
-        throw new Error('Link evidence to exactly one person or relationship');
+        throw new Error('Povežite dokaz tačno s jednom osobom ili vezom');
       }
-      if (!title && !description && !reference) throw new Error('Evidence text is required');
+      if (!title && !description && !reference) throw new Error('Tekst dokaza je obavezan');
       const input: Record<string, unknown> = {
         evidenceId: `synthetic-evidence-${Date.now()}`,
         kind,
@@ -335,12 +335,12 @@ export default function Home() {
       if (kind === 'primary_source') input.reference = reference || title || description;
       else if (kind === 'record') input.recordReference = reference || title || description;
       else if (kind === 'unconfirmed_claim') input.claim = description || reference || title;
-      else throw new Error('Unsupported evidence type');
+      else throw new Error('Tip dokaza nije podržan');
       await writeEvidence(input, user.uid);
       form.reset();
       await refreshData(user, appUser);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add evidence');
+      setMessage(error instanceof Error ? error.message : 'Dokaz se ne može dodati');
     }
   }
 
@@ -350,7 +350,7 @@ export default function Home() {
     try {
       setResults(await searchPeople(query));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Search failed');
+      setMessage(error instanceof Error ? error.message : 'Pretraga nije uspjela');
     }
   }
 
@@ -381,7 +381,7 @@ export default function Home() {
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Export failed');
+      setMessage(error instanceof Error ? error.message : 'Izvoz nije uspio');
     }
   }
 

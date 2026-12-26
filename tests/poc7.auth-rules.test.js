@@ -47,8 +47,8 @@ async function seedAppUser(uid, role = 'member', status = 'active') {
 }
 
 async function seedProtectedData() {
-  const owner = dbFor('owner-1');
-  await setDoc(doc(owner, 'persons', 'person-1'), {
+  const admin = dbFor('admin-1');
+  await setDoc(doc(admin, 'persons', 'person-1'), {
     personId: 'person-1',
     name: 'Synthetic Person',
     ownerUid: 'owner-1'
@@ -152,5 +152,51 @@ test('admin cannot accidentally lock itself out', async () => {
   await assertFails(deleteDoc(doc(admin, 'app_users', 'admin-1')));
   await assertSucceeds(
     updateDoc(doc(admin, 'app_users', 'admin-1'), { displayName: 'Synthetic Admin' })
+  );
+});
+
+test('active non-owner cannot write canonical records or take ownership', async () => {
+  await seedProtectedData();
+  await seedAppUser('member-2', 'member', 'active');
+  const member = dbFor('member-2');
+  await assertFails(
+    setDoc(doc(member, 'persons', 'person-1'), {
+      personId: 'person-1',
+      name: 'Synthetic Person',
+      living: false,
+      ownerUid: 'member-2'
+    })
+  );
+  await assertFails(
+    setDoc(doc(member, 'persons', 'member-person'), {
+      personId: 'member-person',
+      name: 'Synthetic Member Person',
+      living: false,
+      ownerUid: 'member-2'
+    })
+  );
+  await assertFails(updateDoc(doc(member, 'persons', 'person-1'), { ownerUid: 'member-2' }));
+  await assertFails(deleteDoc(doc(member, 'persons', 'person-1')));
+});
+
+test('admin can write canonical records while member write remains forbidden', async () => {
+  const admin = dbFor('admin-1');
+  await assertSucceeds(
+    setDoc(doc(admin, 'persons', 'admin-person'), {
+      personId: 'admin-person',
+      name: 'Synthetic Admin Person',
+      living: false,
+      ownerUid: 'owner-1'
+    })
+  );
+  await seedAppUser('member-2', 'member', 'active');
+  const member = dbFor('member-2');
+  await assertFails(
+    setDoc(doc(member, 'persons', 'member-person'), {
+      personId: 'member-person',
+      name: 'Synthetic Member Person',
+      living: false,
+      ownerUid: 'member-2'
+    })
   );
 });

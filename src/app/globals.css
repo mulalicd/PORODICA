@@ -1343,6 +1343,20 @@ summary:focus-visible,
   margin-top: 1rem;
 }
 
+.atlas-archive-columns-single {
+  grid-template-columns: 1fr;
+}
+
+.atlas-archive .atlas-evidence-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.atlas-archive .atlas-evidence-row {
+  min-width: 0;
+  gap: 0.35rem;
+  padding: 0.6rem;
+}
+
 .atlas-tool-card {
   min-width: 0;
   border: 1px solid var(--border);
@@ -3023,7 +3037,8 @@ body {
   }
 
   .atlas-tool-grid,
-  .atlas-archive-columns {
+  .atlas-archive-columns,
+  .atlas-archive .atlas-evidence-list {
     grid-template-columns: 1fr;
   }
 
@@ -3358,5 +3373,84 @@ body {
   * {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+}
+
+.atlas-footer {
+  align-items: center;
+}
+
+.atlas-footer-identity,
+.atlas-footer-documents {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.atlas-footer-identity a {
+  color: var(--accent);
+}
+
+.atlas-footer-documents button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  padding: 0.35rem 0.7rem;
+}
+
+.atlas-footer-review-note {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
+
+.atlas-legal-modal-backdrop {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.72);
+  padding: 1rem;
+}
+
+.atlas-legal-modal {
+  display: grid;
+  gap: 0.85rem;
+  width: min(720px, 100%);
+  max-height: 82vh;
+  overflow-y: auto;
+  border: 1px solid var(--gold);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text-primary);
+  padding: clamp(1rem, 3vw, 2rem);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+}
+
+.atlas-legal-modal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.atlas-legal-modal-heading h2 {
+  margin: 0;
+  font-family: var(--font-libre), Georgia, serif;
+}
+
+.atlas-legal-review-note {
+  color: var(--gold-bright);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 600px) {
+  .atlas-footer {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

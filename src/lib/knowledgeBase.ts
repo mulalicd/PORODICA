@@ -72,6 +72,17 @@ function normalizeId(value: unknown, prefix: 'I' | 'F' | 'person' | 'relationshi
   return `${prefix}-${slug(raw)}`;
 }
 
+function isSourceId(value: unknown): value is string {
+  return typeof value === 'string' && /^[IF]\d+[a-z]?$/i.test(value);
+}
+
+function uniqueStrings(values: unknown[]): string[] {
+  return [...new Set(values
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim())
+    .filter(Boolean))];
+}
+
 function idsIn(value: unknown, prefix: 'I' | 'F'): string[] {
   return Array.from(text(value).matchAll(new RegExp(`@${prefix}\\d+[a-z]?@`, 'gi')))
     .map((match) => normalizeId(match[0], prefix));
@@ -141,6 +152,23 @@ function birthAndDeath(value: string, bold: string): { birth: string; death: str
     if (!death && dates[1]) death = dates[1];
   }
   return { birth, death };
+}
+
+function marriageDateAndPlace(value: unknown): { date: string; place: string; detail: string } {
+  const detail = cleanMarkdown(typeof value === 'string' ? value : '');
+  if (!detail || /^[-—–]+$/.test(detail)) return { date: '', place: '', detail };
+  const date = dateIn(detail);
+  let remainder = date ? detail.replace(date, '') : detail;
+  remainder = remainder.replace(/^[,;.\s]+|[,;.\s]+$/g, '');
+  let place = remainder.split('(')[0].replace(/[,;.\s]+$/g, '').trim();
+  if (!place || /\d{4}/.test(place)) {
+    const parenthetical = remainder.match(/\(([^()]*)\)/)?.[1] ?? '';
+    place = /\b(?:br|sv|pag|str)\b/i.test(parenthetical)
+      ? ''
+      : cleanMarkdown(parenthetical).trim();
+  }
+  if (/^[-—–]+$/.test(place)) place = '';
+  return { date, place, detail };
 }
 
 function burialIns(value: unknown): string[] {
@@ -222,14 +250,50 @@ function splitTopLevel(value: string, delimiter: string): string[] {
   return parts;
 }
 
-function personNameFromCell(cell: string): string {
-  return cleanMarkdown(
-    cell
+function isAlternativeName(value: string): boolean {
+  const candidate = cleanMarkdown(
+    value
       .replace(/@[IF]\d+[a-z]?@/gi, '')
       .replace(/#\d+/g, '')
-      .replace(/\([^)]*\)/g, ' ')
       .replace(/[*?]/g, '')
-  ).replace(/\s+/g, ' ').trim();
+  ).trim();
+  return candidate.length > 0 &&
+    !/\d/.test(candidate) &&
+    !/[,;|]/.test(candidate) &&
+    !/^(?:nepoznat|unknown)$/i.test(candidate) &&
+    !/\b(?:br|sv|pag|str|crkv|rođ|umr|sahran|groblj|ulica|trg|bolnic|kuma|kum|župnik|profesor)\b/i.test(candidate);
+}
+
+function preserveAlternativeNames(value: string): string {
+  return value.replace(/\(([^()]*)\)/g, (whole, inner: string) =>
+    isAlternativeName(inner) ? whole : ' '
+  );
+}
+
+function personNameFromCell(cell: string): string {
+  return cleanMarkdown(
+    preserveAlternativeNames(
+      cell
+        .replace(/@[IF]\d+[a-z]?@/gi, '')
+        .replace(/#\d+/g, '')
+        .replace(/\(\s*(?:nepoznat|unknown)[^)]*\)/gi, ' ')
+    )
+  ).replace(/\s+/g, ' ').replace(/\(\s*\)/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function alternativeNamesIn(value: string): string[] {
+  return Array.from(value.matchAll(/\(([^()]*)\)/g))
+    .filter((match) => isAlternativeName(match[1]))
+    .map((match) => cleanMarkdown(
+      match[1]
+        .replace(/@[IF]\d+[a-z]?@/gi, '')
+        .replace(/#\d+/g, '')
+        .replace(/[*?]/g, '')
+    ).trim());
+}
+
+function basePersonName(value: string): string {
+  return cleanMarkdown(value.replace(/\([^)]*\)/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 function childEntries(value: string): string[] {
@@ -243,7 +307,11 @@ function childEntries(value: string): string[] {
 }
 
 function personNameFromBold(bold: string): string {
-  return cleanMarkdown(bold.split('(')[0]).replace(/[:;]+$/, '').trim();
+  return cleanMarkdown(
+    preserveAlternativeNames(
+      bold.replace(/@[IF]\d+[a-z]?@/gi, '')
+    )
+  ).replace(/\(\s*\)/g, ' ').replace(/[:;]+$/, '').replace(/\s+/g, ' ').trim();
 }
 
 function makePerson(
@@ -268,7 +336,8 @@ function makePerson(
     name: displayName,
     recordKind: 'real',
     placeholder: false,
-    isLiving: death ? false : true,
+    isLiving: death ? false : undefined,
+    living: death ? false : undefined,
     livingStatus: death ? 'deceased' : 'unknown',
     visibility: 'private',
     birth: birth || undefined,
@@ -294,12 +363,13 @@ function makePerson(
 function makePlaceholder(id: string): KnowledgeRecord {
   return {
     personId: normalizeId(id, 'person'),
-    displayName: 'Unresolved Placeholder',
+    displayName: 'Nerešena osoba',
     name: '',
     recordKind: 'placeholder',
     placeholder: true,
     placeholderStatus: 'unresolved',
-    isLiving: true,
+    isLiving: undefined,
+    living: undefined,
     livingStatus: 'unknown',
     visibility: 'private',
     confidence: 'unknown',
@@ -326,12 +396,20 @@ function jsonRecordId(record: KnowledgeRecord, prefix: 'person' | 'relationship'
   return `${prefix}-${slug(label || `record-${index}`)}-${stableHash(JSON.stringify(record))}`;
 }
 
+function livingStatusFields(record: KnowledgeRecord): KnowledgeRecord {
+  const status = text(record.livingStatus).toLowerCase();
+  if (status === 'unknown') return { livingStatus: 'unknown', isLiving: undefined, living: undefined };
+  if (status === 'deceased') return { livingStatus: 'deceased', isLiving: false, living: false };
+  if (status === 'living') return { livingStatus: 'living', isLiving: true, living: true };
+  return {};
+}
+
 function normalizeJsonRecord(record: KnowledgeRecord, prefix: 'person' | 'relationship' | 'evidence', index = 0): KnowledgeRecord {
   const confidence = confidenceIn(record.confidenceLabel ?? record.confidence ?? record.kind);
   const id = jsonRecordId(record, prefix, index);
   return {
     ...record,
-    ...(prefix === 'person' ? { personId: id, name: text(record.displayName ?? record.name), displayName: text(record.displayName ?? record.name, 'Unresolved Placeholder') } : {}),
+    ...(prefix === 'person' ? { personId: id, name: text(record.displayName ?? record.name), displayName: text(record.displayName ?? record.name, 'Nerešena osoba'), ...livingStatusFields(record) } : {}),
     ...(prefix === 'relationship' ? { relationshipId: id, fromPersonId: text(record.fromPersonId ?? record.fromId), toPersonId: text(record.toPersonId ?? record.toId), fromId: text(record.fromId ?? record.fromPersonId), toId: text(record.toId ?? record.toPersonId) } : {}),
     ...(prefix === 'evidence' ? { evidenceId: id } : {}),
     confidence: confidence.key,
@@ -375,14 +453,42 @@ function parseMarkdown(input: string): KnowledgeImport {
     const id = text(person.personId);
     if (!id) return;
     const previous = persons.get(id) ?? {};
-    const merged = { ...previous };
+    const merged: KnowledgeRecord = { ...previous };
     for (const [key, value] of Object.entries(person)) {
-      if (value !== undefined) merged[key] = value;
+      if (value === undefined) continue;
+      if (['sourceIds', 'aliases', 'alternativeNames'].includes(key) && Array.isArray(value)) {
+        const prior = Array.isArray(previous[key]) ? previous[key] as unknown[] : [];
+        merged[key] = uniqueStrings([...prior, ...value]);
+      } else {
+        merged[key] = value;
+      }
     }
+    Object.assign(merged, livingStatusFields(merged));
+    const sourceIds = uniqueStrings([
+      ...(Array.isArray(merged.sourceIds) ? merged.sourceIds : []),
+      ...(isSourceId(id) ? [id] : []),
+      ...aliases.filter(isSourceId).map((alias) => normalizeId(alias, 'I'))
+    ]);
+    const alternativeNames = uniqueStrings([
+      ...(Array.isArray(merged.alternativeNames) ? merged.alternativeNames : []),
+      ...alternativeNamesIn(`${text(person.displayName)} ${text(person.name)}`)
+    ]);
+    const aliasValues = uniqueStrings([
+      ...(Array.isArray(merged.aliases) ? merged.aliases : []),
+      ...aliases,
+      ...alternativeNames,
+      ...sourceIds.filter((alias) => alias !== id)
+    ]);
+    if (sourceIds.length > 0) merged.sourceIds = sourceIds;
+    if (alternativeNames.length > 0) merged.alternativeNames = alternativeNames;
+    if (aliasValues.length > 0) merged.aliases = aliasValues;
     persons.set(id, merged);
-    for (const alias of [id, ...aliases]) peopleById.set(alias, id);
-    const name = normalized(person.displayName ?? person.name);
-    if (name) peopleByName.set(name, id);
+    for (const alias of [id, ...aliases, ...sourceIds]) peopleById.set(alias, id);
+    const name = text(person.displayName ?? person.name);
+    for (const variant of [name, basePersonName(name)]) {
+      const normalizedName = normalized(variant);
+      if (normalizedName) peopleByName.set(normalizedName, id);
+    }
   };
 
   const personForCell = (cell: string, relationshipId: string, side: string): KnowledgeRecord => {
@@ -447,6 +553,7 @@ function parseMarkdown(input: string): KnowledgeImport {
       continue;
     }
     const confidence = confidenceIn(line);
+    const marriage = marriageDateAndPlace(cells[3]);
     const childrenIds: string[] = [];
     const entries = childEntries(cells[5] ?? '');
     for (let index = 0; index < entries.length; index += 1) {
@@ -483,8 +590,9 @@ function parseMarkdown(input: string): KnowledgeImport {
       relationshipType: 'marriage',
       cardinalityRuleId: 'one-to-one',
       cardinalityRule: { min: 0, max: 1 },
-      marriageDate: cleanMarkdown(cells[3]),
-      marriagePlace: cleanMarkdown(cells[3]),
+      marriageDate: marriage.date || undefined,
+      marriagePlace: marriage.place || undefined,
+      marriageDetail: marriage.detail || undefined,
       status: cleanMarkdown(cells[4]),
       childrenIds,
       confidence: confidence.key,
@@ -578,7 +686,7 @@ function parseMarkdown(input: string): KnowledgeImport {
     const normalizedFile = normalized(file);
     const linkedIds = [...peopleByName.entries()]
       .filter(([name]) => {
-        if (!name || name === normalized('Unresolved Placeholder')) return false;
+        if (!name || name === normalized('Nerešena osoba')) return false;
         return name.split(' ').every((part) => normalizedFile.includes(part));
       })
       .map(([, personId]) => personId);
@@ -608,6 +716,23 @@ function parseMarkdown(input: string): KnowledgeImport {
     if (isExcludedFile(match[1])) excludedFiles.add(match[1].replace(/\\/g, '/'));
   }
   if (excludedFiles.size > 0) warnings.push(`Isključeno ${excludedFiles.size} fajlova iz sekcije 5.D ili neodobrenih izvora.`);
+
+  for (const [alias, canonicalId] of peopleById.entries()) {
+    if (!isSourceId(alias) || alias === canonicalId) continue;
+    const person = persons.get(canonicalId);
+    if (!person) continue;
+    persons.set(canonicalId, {
+      ...person,
+      sourceIds: uniqueStrings([
+        ...(Array.isArray(person.sourceIds) ? person.sourceIds : []),
+        alias
+      ]),
+      aliases: uniqueStrings([
+        ...(Array.isArray(person.aliases) ? person.aliases : []),
+        alias
+      ])
+    });
+  }
 
   return {
     persons: [...persons.values()],

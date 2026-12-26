@@ -87,7 +87,7 @@ export default function EvidenceCarousel({
         className="atlas-carousel-viewport"
         ref={emblaRef}
         role="region"
-        aria-roledescription="carousel"
+        aria-roledescription="karusela"
         aria-label={label}
         tabIndex={0}
         onKeyDown={handleKeyboard}
@@ -97,7 +97,7 @@ export default function EvidenceCarousel({
             <div
               className="atlas-carousel-slide"
               role="group"
-              aria-roledescription="slide"
+              aria-roledescription="slajd"
               aria-label={`${index + 1} od ${count}`}
               key={item.id}
             >
@@ -106,7 +106,7 @@ export default function EvidenceCarousel({
                   type="button"
                   className="atlas-media-button"
                   onClick={() => openLightbox(item)}
-                  aria-label={`Otvori ${item.title} u Lightboxu`}
+                  aria-label={`Otvori ${item.title} u pregledu`}
                   disabled={!item.src}
                 >
                   <SafeMediaImage
@@ -124,7 +124,7 @@ export default function EvidenceCarousel({
                   rel="noreferrer"
                   aria-label={`Otvori dokument ${item.title}`}
                 >
-                  <span className="atlas-document-icon" aria-hidden="true">DOC</span>
+                  <span className="atlas-document-icon" aria-hidden="true">DOK</span>
                   <span>{item.title}</span>
                 </a>
               ) : (
@@ -142,7 +142,7 @@ export default function EvidenceCarousel({
                   onClick={() => openLightbox(item)}
                   disabled={!item.src}
                 >
-                  Otvori Lightbox
+                  Otvori pregled
                 </button>
               </div>
             </div>
@@ -151,7 +151,7 @@ export default function EvidenceCarousel({
             <div
               className="atlas-carousel-slide atlas-record-slide"
               role="group"
-              aria-roledescription="slide"
+              aria-roledescription="slajd"
               aria-label={`${items.length + index + 1} od ${count}`}
               key={String(record.evidenceId ?? index)}
             >

@@ -43,6 +43,12 @@ function actionCount(diff: KnowledgeDiff | null, group: keyof KnowledgeDiff, act
   return diff?.[group].filter((change) => change.action === action).length ?? 0;
 }
 
+function actionLabel(action: 'create' | 'update' | 'unchanged'): string {
+  if (action === 'create') return 'Nova';
+  if (action === 'update') return 'Izmjena';
+  return 'Nepromijenjeno';
+}
+
 export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }: KnowledgeBaseEditorProps) {
   const [mode, setMode] = useState<EditorMode>('person');
   const [busy, setBusy] = useState(false);
@@ -84,7 +90,7 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
         displayName: person.displayName.trim(),
         birth: person.birth.trim() || undefined,
         death: person.death.trim() || undefined,
-        isLiving: person.livingStatus === 'deceased' ? false : true,
+        isLiving: person.livingStatus === 'deceased' ? false : person.livingStatus === 'living' ? true : undefined,
         livingStatus: person.livingStatus,
         confidence: person.confidence,
         confidenceLabel: confidenceLabel(person.confidence),
@@ -97,7 +103,7 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
       }, currentUser.uid);
       setPerson({ displayName: '', birth: '', death: '', livingStatus: 'unknown', confidence: 'unknown', family: '', biography: '', burialPlot: '' });
       setPhoto(null);
-      setMessage('Osoba je sačuvana i search projekcija je sinhronizovana.');
+      setMessage('Osoba je sačuvana i projekcija pretrage je sinkronizovana.');
       await onChanged();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Osoba nije sačuvana.');
@@ -155,7 +161,7 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
     } catch (cause) {
       setImportData(null);
       setDiff(null);
-      setError(cause instanceof Error ? cause.message : 'Fajl nije moguće parsirati.');
+      setError(cause instanceof Error ? cause.message : 'Fajl se ne može parsirati.');
     } finally {
       setBusy(false);
     }
@@ -179,7 +185,7 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
       setFileName('');
       await onChanged();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Import nije primenjen.');
+      setError(cause instanceof Error ? cause.message : 'Uvoz nije primijenjen.');
     } finally {
       setBusy(false);
     }
@@ -192,8 +198,8 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
   return (
     <section className="atlas-knowledge-editor" aria-label="Uređivanje baze znanja">
       <div className="atlas-section-heading">
-        <div><span className="atlas-eyebrow">Admin · Baza znanja</span><h2>Uređivanje baze</h2></div>
-        <p className="atlas-muted">Samo aktivni administrator. Import prvo pokazuje preview, a zatim merge-upisuje bez brisanja.</p>
+        <div><span className="atlas-eyebrow">Administrator · Baza znanja</span><h2>Uređivanje baze</h2></div>
+        <p className="atlas-muted">Samo aktivni administrator. Uvoz prvo prikazuje pregled, a zatim spojeno upisuje bez brisanja.</p>
       </div>
       <div className="atlas-editor-tabs" role="tablist" aria-label="Način uređivanja">
         <button type="button" role="tab" aria-selected={mode === 'person'} className={mode === 'person' ? 'atlas-editor-tab atlas-editor-tab-active' : 'atlas-editor-tab'} onClick={() => setMode('person')}>Osoba</button>
@@ -242,8 +248,8 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
             onDragOver={(event) => event.preventDefault()}
             onDrop={dropImport}
           >
-            <strong>Prevucite .md ili .json fajl ovde</strong>
-            <span>ili odaberite fajl sa diska</span>
+            <strong>Prevucite .md ili .json fajl ovdje</strong>
+            <span>ili odaberite fajl s diska</span>
             <input type="file" accept=".md,.json,text/markdown,application/json" onChange={(event) => void readImport(event.target.files?.[0])} />
           </div>
           {fileName ? <p className="atlas-mono">Učitan: {fileName}</p> : null}
@@ -251,18 +257,18 @@ export default function KnowledgeBaseEditor({ currentUser, overview, onChanged }
             <div className="atlas-import-preview">
               <div className="atlas-kpi-grid">
                 <article className="atlas-kpi-card"><span>Nove osobe</span><strong>{actionCount(diff, 'persons', 'create')}</strong></article>
-                <article className="atlas-kpi-card"><span>Izmene osoba</span><strong>{actionCount(diff, 'persons', 'update')}</strong></article>
+                <article className="atlas-kpi-card"><span>Izmjene osoba</span><strong>{actionCount(diff, 'persons', 'update')}</strong></article>
                 <article className="atlas-kpi-card"><span>Nove veze</span><strong>{actionCount(diff, 'relationships', 'create')}</strong></article>
                 <article className="atlas-kpi-card"><span>Novi dokazi</span><strong>{actionCount(diff, 'evidence', 'create')}</strong></article>
               </div>
               <div className="atlas-import-changes">
-                {changes.slice(0, 30).map((change) => <div key={`${change.action}-${change.id}`}><span className={`atlas-badge ${change.action === 'create' ? 'atlas-badge-private' : 'atlas-badge-warning'}`}>{change.action}</span><span>{change.title}</span><code>{change.id}</code></div>)}
+                {changes.slice(0, 30).map((change) => <div key={`${change.action}-${change.id}`}><span className={`atlas-badge ${change.action === 'create' ? 'atlas-badge-private' : 'atlas-badge-warning'}`}>{actionLabel(change.action)}</span><span>{change.title}</span><code>{change.id}</code></div>)}
               </div>
               {importData.warnings.length > 0 ? <ul className="atlas-import-warnings">{importData.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul> : null}
               {importData.excludedFiles.length > 0 ? <p className="atlas-muted">Isključeni fajlovi: {importData.excludedFiles.join(', ')}</p> : null}
-              <button type="button" className="atlas-button atlas-button-primary" disabled={busy} onClick={() => void applyImport()}>{busy ? 'Primena…' : 'Primijeni promjene'}</button>
+              <button type="button" className="atlas-button atlas-button-primary" disabled={busy} onClick={() => void applyImport()}>{busy ? 'Primena…' : 'Primijeni izmjene'}</button>
             </div>
-          ) : <p className="atlas-muted">Nakon učitavanja videćeš broj novih i izmenjenih zapisa pre bilo kakvog upisa.</p>}
+          ) : <p className="atlas-muted">Nakon učitavanja vidjet ćete broj novih i izmijenjenih zapisa prije bilo kakvog upisa.</p>}
         </div>
       ) : null}
     </section>

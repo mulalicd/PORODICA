@@ -76,6 +76,21 @@ test('generates stable unique IDs for JSON records without IDs', () => {
   expect(first).toEqual(second);
 });
 
+test('clears living flags when a JSON person has an unknown living status', () => {
+  const parsed = parseKnowledgeBase(JSON.stringify({
+    persons: [{
+      personId: 'I15',
+      displayName: 'Test Unknown',
+      livingStatus: 'unknown',
+      isLiving: true,
+      living: true
+    }]
+  }));
+  expect(parsed.persons[0].livingStatus).toBe('unknown');
+  expect(parsed.persons[0].isLiving).toBeUndefined();
+  expect(parsed.persons[0].living).toBeUndefined();
+});
+
 test('diff distinguishes create, update and unchanged records', () => {
   const parsed = parseKnowledgeBase(markdown);
   const existing = {
@@ -95,4 +110,37 @@ test('diff distinguishes create, update and unchanged records', () => {
 test('exposes all six confidence options and rejects empty input', () => {
   expect(CONFIDENCE_OPTIONS).toHaveLength(6);
   expect(() => parseKnowledgeBase('  ')).toThrow('Fajl je prazan.');
+});
+
+test('preserves full names, source aliases, unknown living status and marriage fields', () => {
+  const input = `
+## 3. KOMPLETAN REGISTAR PORODICA I BRAKOVA
+| ID | Suprug | Supruga | Datum i mjesto braka | Status | Djeca |
+|---|---|---|---|---|---|
+| **\`@F1@\`** | Alias Person (\`@I20@\`) | Maria (Marija) Bürger (\`@I15@\`) | \`2000.\`, Testgrad | U braku | — |
+
+## 4. KOMPLETNA BAZA SVIH OSOBA
+### A. Test family
+- **Alias Person:** rođ. \`1. 1. 1950.\`
+- **Maria (Marija) Bürger (\`@I15@\`):** rođ. \`6. 3. 1855.\`; smrt nepoznata.
+- **Marija:** rođ. \`2. 2. 1951.\`
+`;
+  const parsed = parseKnowledgeBase(input);
+  const maria = parsed.persons.find((person) => person.personId === 'I15');
+  expect(maria.displayName).toBe('Maria (Marija) Bürger');
+  expect(maria.alternativeNames).toContain('Marija');
+  expect(maria.livingStatus).toBe('unknown');
+  expect(maria.isLiving).toBeUndefined();
+  expect(maria.living).toBeUndefined();
+  expect(maria.death).toBeUndefined();
+  expect(parsed.persons.some((person) => person.personId !== 'I15' && person.displayName === 'Marija')).toBe(true);
+  const sourceAliases = parsed.persons.flatMap((person) => [
+    ...(person.sourceIds ?? []),
+    ...(person.aliases ?? [])
+  ]);
+  expect(sourceAliases).toContain('I20');
+  const marriage = parsed.relationships.find((relationship) => relationship.relationshipId === 'F1');
+  expect(marriage.marriageDate).toBe('2000');
+  expect(marriage.marriagePlace).toBe('Testgrad');
+  expect(marriage.marriageDate).not.toBe(marriage.marriagePlace);
 });

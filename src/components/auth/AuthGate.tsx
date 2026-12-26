@@ -23,11 +23,11 @@ function friendlyAuthError(error: unknown): string {
     ? String(error.code)
     : '';
   if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) {
-    return 'Email ili lozinka nisu tačni.';
+    return 'E-pošta ili lozinka nisu tačni.';
   }
-  if (code.includes('email-already-in-use')) return 'Nalog sa ovom email adresom već postoji.';
+  if (code.includes('email-already-in-use')) return 'Nalog sa ovom e-pošta adresom već postoji.';
   if (code.includes('weak-password')) return 'Lozinka mora imati najmanje 6 karaktera.';
-  if (code.includes('invalid-email')) return 'Unesite ispravnu email adresu.';
+  if (code.includes('invalid-email')) return 'Unesite ispravnu e-pošta adresu.';
   if (code.includes('network-request-failed')) return 'Mrežna greška. Pokušajte ponovo.';
   return error instanceof Error && error.message.length < 140
     ? error.message
@@ -94,7 +94,7 @@ export default function AuthGate({ theme, onToggleTheme, onLogin, onSignup }: Au
           <span><strong>Porodica</strong></span>
         </div>
         <button type="button" className="atlas-theme-toggle" onClick={onToggleTheme}>
-          Dark / Light
+          Tamna / Svijetla
         </button>
       </header>
       <section className="auth-gate-card" aria-label="Pristup arhivu">
@@ -121,14 +121,14 @@ export default function AuthGate({ theme, onToggleTheme, onLogin, onSignup }: Au
         </div>
         {tab === 'login' ? (
           <form className="auth-gate-form" onSubmit={submitLogin} role="tabpanel" aria-label="Prijava">
-            <label>Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+            <label>E-pošta<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
             <label>Lozinka<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
             <button type="submit" className="atlas-button atlas-button-primary" disabled={busy}>{busy ? 'Prijava…' : 'Prijavi se'}</button>
           </form>
         ) : (
           <form className="auth-gate-form" onSubmit={submitSignup} role="tabpanel" aria-label="Registracija">
             <label>Ime i prezime<input type="text" autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required /></label>
-            <label>Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+            <label>E-pošta<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
             <div className="auth-gate-password-grid">
               <label>Lozinka<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
               <label>Potvrda lozinke<input type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></label>
@@ -137,9 +137,9 @@ export default function AuthGate({ theme, onToggleTheme, onLogin, onSignup }: Au
           </form>
         )}
         {error ? <p className="auth-gate-error" role="alert">{error}</p> : null}
-        <p className="auth-gate-note">Registracijom se kreira zahtjev sa statusom <span className="atlas-mono">pending</span>. Pristup odobrava administrator.</p>
+        <p className="auth-gate-note">Registracijom se kreira zahtjev sa statusom <span className="atlas-mono">na čekanju</span>. Pristup odobrava administrator.</p>
       </section>
-      <footer className="auth-gate-footer atlas-mono">ACTA NON VERBA · PRIVATE BY DEFAULT</footer>
+      <footer className="auth-gate-footer atlas-mono">ACTA NON VERBA · PRIVATNO PO ZADANOM</footer>
     </main>
   );
 }

@@ -23,6 +23,7 @@ import {
   getAtlasGenerations,
   getSpotlightRelation,
   evidenceForPersonWithRelationships,
+  relationshipTypeLabel,
   confidenceBadgeText,
   mapAtlasPeople,
   mediaForPerson,
@@ -260,7 +261,7 @@ export default function FamilyAtlas({
         if (active) setPositions(layout);
       })
       .catch(() => {
-        if (active) setLayoutError('ELK layout nije dostupan; prikazan je rezervni raspored.');
+        if (active) setLayoutError('ELK raspored nije dostupan; prikazan je rezervni raspored.');
       });
     return () => {
       active = false;
@@ -359,8 +360,8 @@ export default function FamilyAtlas({
           sourceHandle: relationship.kind === 'partner' ? 'atlas-right' : 'atlas-bottom',
           targetHandle: relationship.kind === 'partner' ? 'atlas-left' : 'atlas-top',
           type: 'atlasBezier',
-          data: { kind: relationship.kind, label: relationship.type, color, gradientTo, dimmed, ...(pairCenter ? { pairCenter } : {}) },
-          ariaLabel: `${relationship.fromId} → ${relationship.toId}: ${relationship.type}`,
+          data: { kind: relationship.kind, label: relationshipTypeLabel(relationship.type), color, gradientTo, dimmed, ...(pairCenter ? { pairCenter } : {}) },
+          ariaLabel: `${relationship.fromId} → ${relationship.toId}: ${relationshipTypeLabel(relationship.type)}`,
           animated: false,
           style: {
             stroke: color,
@@ -444,7 +445,7 @@ export default function FamilyAtlas({
   async function runExport(kind: 'png' | 'pdf'): Promise<void> {
     const flowElement = canvasRef.current?.querySelector<HTMLElement>('.react-flow');
     if (!flowElement || !instance || nodes.length === 0) {
-      setExportMessage('Stablo još nije spremno za eksport.');
+      setExportMessage('Stablo još nije spremno za izvoz.');
       return;
     }
     setExporting(true);
@@ -458,7 +459,7 @@ export default function FamilyAtlas({
       }
       setExportMessage(kind === 'png' ? 'PNG atlas je pripremljen.' : 'PDF atlas je pripremljen.');
     } catch (error) {
-      setExportMessage(error instanceof Error ? error.message : 'Eksport nije uspio.');
+      setExportMessage(error instanceof Error ? error.message : 'Izvoz nije uspio.');
     } finally {
       setExporting(false);
     }
@@ -471,7 +472,7 @@ export default function FamilyAtlas({
           <span className="atlas-eyebrow">Digitalni porodični atlas</span>
           <h2>Stablo sjećanja</h2>
         </div>
-        <span className="atlas-mono">{visiblePeople.length} osoba · {edges.length} veza · {mode}</span>
+        <span className="atlas-mono">{visiblePeople.length} osoba · {edges.length} veza · {mode === 'overview' ? 'Pregled' : mode === 'branch' ? 'Grana' : 'Fokus'}</span>
       </div>
       {layoutError ? <p className="atlas-layout-note" role="status">{layoutError}</p> : null}
       <div className={`atlas-tree-layout${selectedPerson ? ' atlas-tree-layout-inspector-open' : ''}`}>
@@ -479,7 +480,7 @@ export default function FamilyAtlas({
           {people.length === 0 ? (
             <div className="atlas-empty atlas-tree-empty">
               <span className="atlas-eyebrow">Prazan arhiv</span>
-              <h3>Stablo još čeka prvo zapis</h3>
+              <h3>Stablo još čeka prvi zapis</h3>
               <p>Dodajte sintetičku osobu u arhivskim alatima ispod.</p>
             </div>
           ) : (
@@ -517,7 +518,7 @@ export default function FamilyAtlas({
             <div className="atlas-toolbar-group">
               <button type="button" onClick={() => instance?.zoomIn()} aria-label="Uvećaj stablo">+</button>
               <button type="button" onClick={() => instance?.zoomOut()} aria-label="Smanji stablo">−</button>
-              <button type="button" onClick={() => instance?.fitView({ padding: 0.12, duration: 250 })}>Fit / Reset</button>
+              <button type="button" onClick={() => instance?.fitView({ padding: 0.12, duration: 250 })}>Prilagodi / Resetuj</button>
             </div>
             <div className="atlas-toolbar-group">
               <select
@@ -525,9 +526,9 @@ export default function FamilyAtlas({
                 value={mode}
                 onChange={(event) => changeMode(event.target.value as AtlasMode)}
               >
-                <option value="overview">Overview</option>
-                <option value="branch">Branch</option>
-                <option value="spotlight">Spotlight</option>
+                <option value="overview">Pregled</option>
+                <option value="branch">Grana</option>
+                <option value="spotlight">Fokus</option>
               </select>
               {mode === 'branch' ? (
                 <select
@@ -541,15 +542,15 @@ export default function FamilyAtlas({
             </div>
             <div className="atlas-toolbar-group">
               <button type="button" onClick={onToggleTheme} aria-label="Promijeni temu">
-                Dark / Light
+                Tamna / Svijetla
               </button>
               <select aria-label="Rezolucija PNG" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))}>
                 <option value={2}>2×</option>
                 <option value={4}>4×</option>
               </select>
-              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('png')}>Export PNG ({exportScale}×)</button>
-              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('pdf')}>Export PDF</button>
-              <button type="button" onClick={() => window.print()}>Print</button>
+              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('png')}>Preuzmi PNG ({exportScale}×)</button>
+              <button type="button" disabled={exporting || nodes.length === 0} onClick={() => void runExport('pdf')}>Preuzmi PDF</button>
+              <button type="button" onClick={() => window.print()}>Štampaj</button>
             </div>
           </div>
           {exportMessage ? <p className="atlas-export-message" role="status">{exportMessage}</p> : null}
@@ -573,14 +574,14 @@ export default function FamilyAtlas({
             <article className="atlas-print-person" key={person.id}>
               <h2>{person.name}</h2>
               <p className="atlas-mono">{[person.birth, person.death].filter(Boolean).join(' – ')}</p>
-              <p>{person.placeholder ? 'Unresolved placeholder · OD-09' : person.private ? 'Privatno · OD-01' : 'Arhivski zapis'}</p>
+              <p>{person.placeholder ? 'Nerešena osoba · OD-09' : person.private ? 'Privatno · OD-01' : 'Arhivski zapis'}</p>
             </article>
           ))}
         </div>
         <h2>Veze</h2>
         <ul>
           {relationships.map((relationship) => (
-            <li key={relationship.id}>{relationship.fromId} → {relationship.toId} · {relationship.type}</li>
+            <li key={relationship.id}>{relationship.fromId} → {relationship.toId} · {relationshipTypeLabel(relationship.type)}</li>
           ))}
         </ul>
       </div>

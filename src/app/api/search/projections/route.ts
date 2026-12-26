@@ -4,14 +4,14 @@ import { findPersonById } from '../../../../lib/personLookup';
 import {
   errorResponse,
   getEmulatorAdmin,
-  requireActiveUser
+  requireAdmin
 } from '../../../../lib/server/firebaseAdmin';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const { uid } = await requireActiveUser(request);
+    await requireAdmin(request);
     const body = (await request.json()) as { personIds?: unknown };
     if (
       !Array.isArray(body.personIds) ||
@@ -43,15 +43,16 @@ export async function POST(request: Request): Promise<Response> {
         continue;
       }
       const data = snapshot.data();
-      if (!data || data.ownerUid !== uid) {
+      if (!data || typeof data.ownerUid !== 'string' || data.ownerUid.length === 0) {
         throw new Error('Forbidden');
       }
+      const ownerUid = data.ownerUid;
       const [projection] = generateSearchProjections(
         [projectionInputFromPerson({ ...data, personId: snapshot.id })],
         'poc4',
         'poc4-version'
       );
-      projections.push({ ...projection, ownerUid: uid });
+      projections.push({ ...projection, ownerUid });
     }
 
     if (projections.length > 0) {
