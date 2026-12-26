@@ -16,13 +16,16 @@ import ReactFlow, {
   type ReactFlowInstance
 } from 'reactflow';
 import PersonInspector from './PersonInspector';
+import SafeMediaImage from './SafeMediaImage';
 import {
   getAtlasBranches,
   getAtlasGenerations,
   getSpotlightRelation,
+  evidenceForPersonWithRelationships,
   mapAtlasPeople,
   mediaForPerson,
   mapAtlasRelationships,
+  type AtlasMediaItem,
   type AtlasPerson,
   type AtlasRecord,
   type AtlasRelationship,
@@ -63,7 +66,7 @@ interface AtlasNodeData {
   relation: AtlasSpotlightRelation;
   active: boolean;
   dimmed: boolean;
-  portraitUrl: string;
+  portrait: AtlasMediaItem | null;
 }
 
 interface AtlasEdgeData {
@@ -86,7 +89,7 @@ function initials(name: string): string {
 }
 
 function PersonNode({ data }: NodeProps<AtlasNodeData>) {
-  const { person, evidenceCount, generation, relation, active, dimmed, portraitUrl } = data;
+  const { person, evidenceCount, generation, relation, active, dimmed, portrait } = data;
   return (
     <div
       className={`atlas-person-node atlas-medallion atlas-generation-${generation % 4} atlas-relation-${relation}${person.placeholder ? ' atlas-person-placeholder' : ''}${active ? ' atlas-person-active' : ''}${dimmed ? ' atlas-node-dimmed' : ''}`}
@@ -96,9 +99,12 @@ function PersonNode({ data }: NodeProps<AtlasNodeData>) {
       <span className="atlas-node-generation-rail" aria-hidden="true" />
       <div className="atlas-node-content">
         <div className="atlas-node-portrait" aria-hidden="true">
-          {portraitUrl
-            ? <img src={portraitUrl} alt="" className="atlas-node-photo" />
-            : <span className="atlas-node-monogram">{initials(person.name)}</span>}
+          <SafeMediaImage
+            item={portrait}
+            alt=""
+            className="atlas-node-photo"
+            fallback={<span className="atlas-node-monogram">{initials(person.name)}</span>}
+          />
         </div>
         <div className="atlas-node-copy">
           <div className="atlas-node-kicker">
@@ -279,14 +285,10 @@ export default function FamilyAtlas({
         ? getSpotlightRelation(person.id, selectedPersonId, relationships)
         : 'none';
       const dimmed = mode === 'spotlight' && relation !== 'focus' && relation !== 'parent' && relation !== 'partner' && relation !== 'child';
-      const linkedEvidence = evidence.filter(
-        (item) =>
-          item.subjectPersonId === person.id ||
-          relationships.some(
-            (relationship) =>
-              (relationship.fromId === person.id || relationship.toId === person.id) &&
-              item.subjectRelationshipId === relationship.id
-          )
+      const linkedEvidence = evidenceForPersonWithRelationships(
+        evidence,
+        person,
+        relationships
       );
       return {
         id: person.id,
@@ -299,7 +301,7 @@ export default function FamilyAtlas({
           relation,
           active,
           dimmed,
-          portraitUrl: mediaForPerson(evidence, person.id).find((item) => item.kind === 'image')?.src ?? ''
+          portrait: mediaForPerson(evidence, person, relationships).find((item) => item.kind === 'image') ?? null
         },
         sourcePosition: Position.Bottom,
         targetPosition: Position.Top,
@@ -518,7 +520,7 @@ export default function FamilyAtlas({
             </div>
             <div className="atlas-toolbar-group">
               <button type="button" onClick={onToggleTheme} aria-label="Promijeni temu">
-                {theme === 'dark' ? 'Light' : 'Dark'}
+                Dark / Light
               </button>
               <select aria-label="Rezolucija PNG" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))}>
                 <option value={2}>2×</option>
@@ -544,7 +546,7 @@ export default function FamilyAtlas({
         ) : null}
       </div>
       <div className="atlas-print-sheet" aria-hidden="true">
-        <h1>ROOTS · Porodica Mulalić</h1>
+        <h1>Porodica</h1>
         <div className="atlas-print-grid">
           {people.map((person) => (
             <article className="atlas-print-person" key={person.id}>

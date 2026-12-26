@@ -2,11 +2,14 @@ const {
   filterAtlasPeople,
   getAtlasBranches,
   getAtlasGenerations,
+  getOldestFamilyPersonWithDate,
+  getOldestPerson,
   getRelatedPersonIds,
   getSpotlightRelation,
   mapAtlasPeople,
   mapAtlasRelationships,
-  mediaForEvidence
+  mediaForEvidence,
+  mediaForPerson
 } = require('../src/components/atlas/atlasModel');
 const { ATLAS_NODE_WIDTH, fallbackAtlasLayout, layoutAtlasPeople } = require('../src/components/atlas/atlasLayout');
 const { getAtlasLayoutProfile, isAtlasDesktop } = require('../src/components/atlas/atlasResponsive');
@@ -139,4 +142,62 @@ test('covers phone, tablet, laptop, desktop and wide layout breakpoints', () => 
   expect(isAtlasDesktop(1023)).toBe(false);
   expect(isAtlasDesktop(1024)).toBe(true);
   expect(isAtlasDesktop(2560)).toBe(true);
+});
+
+test('resolves person photos, personId evidence, evidenceIds, storage paths and relationship media', () => {
+  const person = mapAtlasPeople([
+    {
+      personId: 'p1',
+      displayName: 'Test Person A',
+      photoUrl: 'https://example.invalid/portrait.jpg',
+      evidenceIds: ['ev-2']
+    }
+  ])[0];
+  const linkedRelationships = mapAtlasRelationships([
+    {
+      relationshipId: 'rel-1',
+      fromPersonId: 'p1',
+      toPersonId: 'p2',
+      direction: 'parent_to_child',
+      role: 'parent',
+      relationshipType: 'biological'
+    }
+  ]);
+  const media = mediaForPerson(
+    [
+      { evidenceId: 'ev-1', personId: 'p1', documentUrl: 'https://example.invalid/record.pdf' },
+      {
+        evidenceId: 'ev-2',
+        recordReference: 'Synthetic record',
+        storagePath: 'submissions/test/photo.jpg',
+        contentType: 'image/jpeg'
+      },
+      { evidenceId: 'ev-3', subjectRelationshipId: 'rel-1', mediaUrl: 'https://example.invalid/relation.png' }
+    ],
+    person,
+    linkedRelationships
+  );
+  expect(media.map((item) => item.src)).toEqual(expect.arrayContaining([
+    'https://example.invalid/portrait.jpg',
+    'https://example.invalid/record.pdf',
+    'storage://submissions/test/photo.jpg',
+    'https://example.invalid/relation.png'
+  ]));
+  expect(media.find((item) => item.storagePath === 'submissions/test/photo.jpg')?.kind).toBe('image');
+});
+
+test('selects only confirmed Burger and Mulalić dates and never falls back to an unknown person', () => {
+  const people = mapAtlasPeople([
+    { personId: 'ada', displayName: 'Ada Bešlagić', birth: '1800' },
+    { personId: 'mulalic', displayName: 'Mulalić Member', branchScope: 'Mulalić' },
+    { personId: 'burger', displayName: 'Burger Member', branchScope: 'Burger', birth: '1870' },
+    { personId: 'unknown', displayName: 'Unknown Person' }
+  ]);
+  const evidence = [
+    { evidenceId: 'ev-1', subjectPersonId: 'mulalic', kind: 'record', recordedAt: '1880-05-10' }
+  ];
+  const oldest = getOldestFamilyPersonWithDate(people, evidence);
+  expect(oldest?.person.id).toBe('burger');
+  expect(getOldestPerson([people[3]], evidence)).toBeNull();
+  expect(getOldestFamilyPersonWithDate([people[0]], evidence)).toBeNull();
 });

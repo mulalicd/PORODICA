@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import BrandLogo from '../BrandLogo';
 import type { AtlasTheme } from './FamilyAtlas';
 
 export type AtlasWorkspace = 'atlas' | 'admin' | 'exports';
@@ -48,8 +49,8 @@ export default function AtlasHeader({
   return (
     <header className="atlas-topbar no-print">
       <button type="button" className="atlas-brand" onClick={onNavigateAtlas}>
-        <span className="atlas-brand-mark">R</span>
-        <span><strong>ROOTS</strong><small>Porodica Mulalić</small></span>
+        <BrandLogo className="atlas-brand-mark" />
+        <span><strong>Porodica</strong></span>
       </button>
       <nav className="atlas-topbar-nav" aria-label="Brza navigacija">
         <button type="button" onClick={onNavigateAtlas}>Atlas</button>
@@ -61,7 +62,7 @@ export default function AtlasHeader({
         <span className="atlas-local-time atlas-mono" suppressHydrationWarning>{localLabel || 'Lokalno vrijeme'}</span>
         <span className={`atlas-role ${isAdmin ? 'atlas-role-owner' : ''}`}>{roleLabel}</span>
         <button type="button" className="atlas-theme-toggle" onClick={onToggleTheme} aria-label="Prekidač teme">
-          {theme === 'dark' ? 'Modern Atlas' : 'Cinematic Heritage'}
+          Dark / Light
         </button>
         <button type="button" className="atlas-button atlas-button-ghost" onClick={onOpenNav} aria-label="Otvori navigaciju">Meni</button>
         {signedIn ? <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onSignOut()}>Odjavi se</button> : null}

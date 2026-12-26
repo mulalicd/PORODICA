@@ -8,6 +8,7 @@ import AdminWorkspace from '../admin/AdminWorkspace';
 import CountUp from '../admin/CountUp';
 import EvidenceCarousel from './EvidenceCarousel';
 import RevealText from './RevealText';
+import SafeMediaImage from './SafeMediaImage';
 import ExportWorkspace from './ExportWorkspace';
 import AtlasHeader, { type AtlasWorkspace } from './AtlasHeader';
 import NavOverlay from './NavOverlay';
@@ -22,10 +23,11 @@ import {
   evidenceTitle,
   filterAtlasPeople,
   getAtlasBranches,
-  getOldestPerson,
+  getOldestFamilyPersonWithDate,
   mapAtlasPeople,
   mapAtlasRelationships,
   mediaForEvidence,
+  mediaForPerson,
   normalizeAtlasText,
   type AtlasRecord
 } from './atlasModel';
@@ -91,7 +93,18 @@ export default function AtlasHome({
     () => getAtlasBranches(people, atlasRelationships),
     [people, atlasRelationships]
   );
-  const oldestPerson = useMemo(() => getOldestPerson(people), [people]);
+  const oldestEntry = useMemo(
+    () => getOldestFamilyPersonWithDate(people, scope.evidence, atlasRelationships),
+    [people, scope.evidence, atlasRelationships]
+  );
+  const oldestPerson = oldestEntry?.person ?? null;
+  const oldestDate = oldestEntry?.date.date ?? '';
+  const oldestPortrait = useMemo(
+    () => oldestPerson
+      ? mediaForPerson(scope.evidence, oldestPerson, atlasRelationships).find((item) => item.kind === 'image') ?? null
+      : null,
+    [atlasRelationships, oldestPerson, scope.evidence]
+  );
   const filteredPeople = useMemo(
     () => filterAtlasPeople(people, query, filter),
     [people, query, filter]
@@ -199,7 +212,7 @@ export default function AtlasHome({
               <h1><RevealText>{oldestPerson ? oldestPerson.name : 'Priče koje ostaju'}</RevealText></h1>
               <p className="atlas-hero-lead">
                 {oldestPerson
-                  ? `${oldestPerson.birth || 'Nepoznat datum'} · ${oldestPerson.birthPlace || 'Nepoznata lokacija'}`
+                  ? `${oldestDate || oldestPerson.birth || 'Nepoznat datum'} · ${oldestPerson.birthPlace || 'Nepoznata lokacija'}`
                   : 'Mjesto za najstarijeg pretka, dok se arhiv postepeno popunjava.'}
               </p>
               <p className="atlas-hero-copy">
@@ -218,9 +231,14 @@ export default function AtlasHome({
             </div>
             <div className="atlas-hero-portrait-wrap" aria-label="Monogram najstarijeg pretka">
               <div className="atlas-hero-portrait" aria-hidden="true">
-                {oldestPerson ? personInitials(oldestPerson.name) : 'R'}
+                <SafeMediaImage
+                  item={oldestPortrait}
+                  alt=""
+                  className="atlas-hero-photo"
+                  fallback={oldestPerson ? personInitials(oldestPerson.name) : 'P'}
+                />
               </div>
-              <span className="atlas-mono">Najstariji zapis · Porodica Mulalić</span>
+              <span className="atlas-mono">Najstariji potvrđeni član · Burger / Mulalić</span>
             </div>
           </div>
         </section>
@@ -412,8 +430,8 @@ export default function AtlasHome({
       )}
 
       <footer className="atlas-footer no-print">
-        <span>ROOTS · Digitalni porodični atlas</span>
-        <span className="atlas-mono">Porodica Mulalić · Acta non verba</span>
+        <span>Porodica · Digitalni atlas</span>
+        <span className="atlas-mono">Burger / Mulalić · Acta non verba</span>
       </footer>
     </div>
   );

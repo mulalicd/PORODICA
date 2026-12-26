@@ -1,6 +1,7 @@
 'use client';
 
 import SubmissionPanel from '../components/SubmissionPanel';
+import BrandLogo from '../components/BrandLogo';
 import AtlasHome from '../components/atlas/AtlasHome';
 import AuthGate, { type SignupInput } from '../components/auth/AuthGate';
 import AccessStatus from '../components/auth/AccessStatus';
@@ -402,8 +403,8 @@ export default function Home() {
   if (authLoading || profileLoading || authActionLoading) {
     return (
       <main className="atlas-auth-loading" role="status" aria-live="polite">
-        <span className="atlas-brand-mark">R</span>
-        <strong>ROOTS · Porodica Mulalić</strong>
+        <BrandLogo className="atlas-brand-mark" />
+        <strong>Porodica</strong>
         <span>Učitavanje arhivskog pristupa…</span>
       </main>
     );

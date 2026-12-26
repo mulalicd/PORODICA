@@ -25,8 +25,12 @@ const jetBrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'ROOTS · Porodica Mulalić',
-  description: 'Digitalni porodični atlas, arhivski zapisi i dokazi'
+  title: 'Porodica',
+  description: 'Digitalni porodični atlas, arhivski zapisi i dokazi',
+  icons: [
+    { url: '/Favicon.png', type: 'image/png' },
+    { url: '/favicon.svg', type: 'image/svg+xml' }
+  ]
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -37,6 +37,7 @@ export interface AtlasMediaItem {
   sourceType: string;
   kind: 'image' | 'document';
   evidence: AtlasRecord;
+  storagePath?: string;
 }
 
 export function atlasText(value: unknown, fallback = ''): string {
@@ -83,7 +84,7 @@ export function mapAtlasPeople(records: AtlasRecord[]): AtlasPerson[] {
         record.privacyClass === 'private' ||
         record.living === true ||
         record.isLiving === true,
-      birth: atlasText(record.birth) || atlasText(record.birthDate) || atlasText(record.born),
+      birth: atlasText(record.birth) || atlasText(record.birthDate) || atlasText(record.born) || atlasText(record.dateOfBirth) || (typeof record.birthYear === 'number' ? String(record.birthYear) : '') || atlasText(record.roden) || atlasText(record.rođenje),
       death: atlasText(record.death) || atlasText(record.deathDate) || atlasText(record.died),
       birthPlace: atlasText(record.birthPlace) || atlasText(record.placeOfBirth),
       deathPlace: atlasText(record.deathPlace) || atlasText(record.placeOfDeath),
@@ -148,11 +149,48 @@ export function evidenceKindLabel(evidence: AtlasRecord): string {
   return 'Evidence';
 }
 
+function isAtlasPerson(value: AtlasRecord | AtlasPerson): value is AtlasPerson {
+  const candidate = value as AtlasPerson;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    Boolean(candidate.record) &&
+    typeof candidate.record === 'object'
+  );
+}
+
+function personRecord(person: AtlasRecord | AtlasPerson | string): AtlasRecord {
+  if (typeof person === 'string') return { personId: person };
+  if (isAtlasPerson(person)) {
+    return { ...person.record, personId: atlasText(person.record.personId, person.id) };
+  }
+  return person as AtlasRecord;
+}
+
+function stringValues(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
+  }
+  return typeof value === 'string' && value.length > 0 ? [value] : [];
+}
+
 export function evidenceForPerson(
   evidence: AtlasRecord[],
-  personId: string
+  person: AtlasRecord | AtlasPerson | string
 ): AtlasRecord[] {
-  return evidence.filter((item) => atlasText(item.subjectPersonId) === personId);
+  const record = personRecord(person);
+  const id = atlasPersonId(record);
+  const evidenceIds = new Set(stringValues(record.evidenceIds));
+  return evidence.filter((item) => {
+    const itemId = atlasText(item.evidenceId) || atlasText(item.id);
+    return (
+      [item.subjectPersonId, item.personId, item.targetPersonId].some(
+        (value) => atlasText(value) === id
+      ) ||
+      stringValues(item.personIds).includes(id) ||
+      (itemId.length > 0 && evidenceIds.has(itemId))
+    );
+  });
 }
 
 export function evidenceForRelationship(
@@ -162,18 +200,81 @@ export function evidenceForRelationship(
   return evidence.filter((item) => atlasText(item.subjectRelationshipId) === relationshipId);
 }
 
-function mediaUrl(evidence: AtlasRecord): string {
-  for (const key of ['mediaUrl', 'fileRef', 'downloadUrl', 'imageUrl', 'documentUrl', 'url']) {
-    const value = atlasText(evidence[key]);
-    if (/^(https?:\/\/|data:image\/|\/)/i.test(value)) return value;
-  }
-  const reference = atlasText(evidence.reference);
-  return /^(https?:\/\/|data:image\/|\/)/i.test(reference) ? reference : '';
+interface MediaSource {
+  src: string;
+  storagePath?: string;
+  imageHint: boolean;
 }
 
-function isImageMedia(evidence: AtlasRecord, src: string): boolean {
+const MEDIA_KEYS = [
+  'photoUrl',
+  'portraitUrl',
+  'mediaUrl',
+  'fileRef',
+  'downloadUrl',
+  'imageUrl',
+  'documentUrl',
+  'recordReference',
+  'sourceRef',
+  'storagePath',
+  'photo',
+  'portrait',
+  'image',
+  'url'
+] as const;
+
+function isMediaFile(value: string): boolean {
+  const path = value.split(/[?#]/, 1)[0];
+  return /\.(avif|bmp|gif|jpe?g|png|webp|pdf|docx?|txt|csv|md)$/i.test(path);
+}
+
+function normalizeStoragePath(value: string): string {
+  let path = value;
+  if (path.startsWith('gs://')) {
+    const withoutScheme = path.slice('gs://'.length);
+    const slash = withoutScheme.indexOf('/');
+    path = slash >= 0 ? withoutScheme.slice(slash + 1) : withoutScheme;
+  } else if (path.startsWith('storage://')) {
+    path = path.slice('storage://'.length);
+  }
+  return path.replace(/^\/+/, '');
+}
+
+function mediaSources(record: AtlasRecord): MediaSource[] {
+  const sources: MediaSource[] = [];
+  const seen = new Set<string>();
+  const add = (value: unknown, key: string): void => {
+    const raw = atlasText(value);
+    if (!raw) return;
+    const directUrl = /^(https?:\/\/|data:image\/|blob:|\/)/i.test(raw);
+    if (!directUrl && (key === 'storagePath' || raw.startsWith('gs://') || raw.startsWith('storage://'))) {
+      const storagePath = normalizeStoragePath(raw);
+      const src = `storage://${storagePath}`;
+      if (storagePath && !seen.has(src)) {
+        seen.add(src);
+        sources.push({ src, storagePath, imageHint: /photo|portrait|image/i.test(key) });
+      }
+      return;
+    }
+    let src = raw;
+    if (!directUrl) {
+      if (!isMediaFile(raw)) return;
+      src = `/api/local-media?file=${encodeURIComponent(raw)}`;
+    }
+    if (!seen.has(src)) {
+      seen.add(src);
+      sources.push({ src, imageHint: /photo|portrait|image/i.test(key) });
+    }
+  };
+  for (const key of MEDIA_KEYS) add(record[key], key);
+  add(record.reference, 'reference');
+  return sources;
+}
+
+function isImageMedia(evidence: AtlasRecord, src: string, imageHint: boolean): boolean {
   const contentType = atlasText(evidence.contentType).toLowerCase();
   return (
+    imageHint ||
     contentType.startsWith('image/') ||
     src.startsWith('data:image/') ||
     /\.(avif|bmp|gif|jpe?g|png|webp)(\?|#|$)/i.test(src)
@@ -181,34 +282,75 @@ function isImageMedia(evidence: AtlasRecord, src: string): boolean {
 }
 
 export function mediaForEvidence(evidence: AtlasRecord[]): AtlasMediaItem[] {
-  return evidence.flatMap((item, index) => {
-    const src = mediaUrl(item);
-    if (!src) return [];
-    const id = atlasText(item.evidenceId, `evidence-${index}`);
-    return [
-      {
-        id: `${id}-media`,
-        src,
-        title: evidenceTitle(item),
-        date:
-          atlasText(item.recordedAt) ||
-          atlasText(item.createdAt) ||
-          atlasText(item.date) ||
-          atlasText(item.submittedAt),
-        location: atlasText(item.location) || atlasText(item.place),
-        sourceType: evidenceKindLabel(item),
-        kind: isImageMedia(item, src) ? ('image' as const) : ('document' as const),
-        evidence: item
-      }
-    ];
+  return evidence.flatMap((item, itemIndex) => {
+    const id = atlasText(item.evidenceId) || atlasText(item.id) || `evidence-${itemIndex}`;
+    return mediaSources(item).map((source, sourceIndex) => ({
+      id: sourceIndex === 0 ? `${id}-media` : `${id}-media-${sourceIndex}`,
+      src: source.src,
+      ...(source.storagePath ? { storagePath: source.storagePath } : {}),
+      title: evidenceTitle(item),
+      date:
+        atlasText(item.recordedAt) ||
+        atlasText(item.createdAt) ||
+        atlasText(item.date) ||
+        atlasText(item.submittedAt),
+      location: atlasText(item.location) || atlasText(item.place),
+      sourceType: evidenceKindLabel(item),
+      kind: isImageMedia(item, source.src, source.imageHint) ? ('image' as const) : ('document' as const),
+      evidence: item
+    }));
   });
+}
+
+export function evidenceForPersonWithRelationships(
+  evidence: AtlasRecord[],
+  person: AtlasRecord | AtlasPerson | string,
+  relationships: AtlasRelationship[] = []
+): AtlasRecord[] {
+  const record = personRecord(person);
+  const id = atlasPersonId(record);
+  const relationshipIds = new Set(
+    relationships
+      .filter((relationship) => relationship.fromId === id || relationship.toId === id)
+      .map((relationship) => relationship.id)
+  );
+  const linked = new Map<string, AtlasRecord>();
+  for (const item of [
+    ...evidenceForPerson(evidence, record),
+    ...evidence.filter((item) => {
+      const relationshipId = atlasText(item.subjectRelationshipId) || atlasText(item.relationshipId);
+      return relationshipId.length > 0 && relationshipIds.has(relationshipId);
+    })
+  ]) {
+    const key = atlasText(item.evidenceId) || atlasText(item.id) || JSON.stringify(item);
+    linked.set(key, item);
+  }
+  return [...linked.values()];
 }
 
 export function mediaForPerson(
   evidence: AtlasRecord[],
-  personId: string
+  person: AtlasRecord | AtlasPerson | string,
+  relationships: AtlasRelationship[] = []
 ): AtlasMediaItem[] {
-  return mediaForEvidence(evidenceForPerson(evidence, personId));
+  const record = personRecord(person);
+  const id = atlasPersonId(record);
+  const personMedia = mediaForEvidence([record]).map((item, index) => ({
+    ...item,
+    id: `${id}-person-media-${index}`,
+    title: atlasPersonName(record),
+    sourceType: 'Person media'
+  }));
+  const linkedMedia = mediaForEvidence(
+    evidenceForPersonWithRelationships(evidence, record, relationships)
+  );
+  const seen = new Set<string>();
+  return [...personMedia, ...linkedMedia].filter((item) => {
+    const key = item.storagePath ?? item.src;
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function getRelatedPersonIds(
@@ -319,13 +461,123 @@ export function getAtlasBranches(
   return branches;
 }
 
-export function getOldestPerson(people: AtlasPerson[]): AtlasPerson | null {
-  if (people.length === 0) return null;
-  const year = (person: AtlasPerson): number => {
-    const match = `${person.birth} ${person.death}`.match(/\b(1[5-9]\d{2}|20\d{2})\b/);
-    return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
-  };
-  return [...people].sort((a, b) => year(a) - year(b) || a.name.localeCompare(b.name, 'bs'))[0];
+interface ConfirmedDate {
+  date: string;
+  timestamp: number;
+}
+
+function parseConfirmedDate(value: unknown): ConfirmedDate | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (value >= 1000 && value <= 3000) {
+      return { date: String(value), timestamp: Date.UTC(value, 0, 1) };
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : { date: date.toISOString(), timestamp: date.getTime() };
+  }
+  if (typeof value !== 'string') return null;
+  const date = value.trim();
+  if (!date || /(nepoznat|unknown|not known|approx|circa|oko|ca\.|c\.|\?)/i.test(date)) return null;
+  const year = date.match(/^(1[0-9]{3}|20\d{2})$/);
+  if (year) return { date, timestamp: Date.UTC(Number(year[1]), 0, 1) };
+  const timestamp = Date.parse(date);
+  if (!Number.isNaN(timestamp)) return { date, timestamp };
+  const containedYear = date.match(/\b(1[0-9]{3}|20\d{2})\b/);
+  if (!containedYear) return null;
+  return { date, timestamp: Date.UTC(Number(containedYear[1]), 0, 1) };
+}
+
+function datesFrom(record: AtlasRecord, keys: string[]): ConfirmedDate[] {
+  return keys.flatMap((key) => {
+    const parsed = parseConfirmedDate(record[key]);
+    return parsed ? [parsed] : [];
+  });
+}
+
+export function getConfirmedPersonDate(
+  person: AtlasRecord | AtlasPerson | string,
+  evidence: AtlasRecord[] = [],
+  relationships: AtlasRelationship[] = []
+): ConfirmedDate | null {
+  const record = personRecord(person);
+  const personDates = datesFrom(record, [
+    'birth',
+    'birthDate',
+    'born',
+    'dateOfBirth',
+    'birthYear',
+    'roden',
+    'rođenje'
+  ]);
+  const evidenceDates = evidenceForPersonWithRelationships(evidence, record, relationships)
+    .filter((item) => {
+      const kind = atlasText(item.kind || item.evidenceType).toLowerCase();
+      return kind !== 'unconfirmed_claim';
+    })
+    .flatMap((item) => datesFrom(item, [
+      'recordedAt',
+      'eventDate',
+      'date',
+      'documentDate',
+      'sourceDate',
+      'birthDate',
+      'birth',
+      'born',
+      'createdAt',
+      'submittedAt'
+    ]));
+  return [...personDates, ...evidenceDates].sort((a, b) => a.timestamp - b.timestamp)[0] ?? null;
+}
+
+export function getOldestPersonWithDate(
+  people: AtlasPerson[],
+  evidence: AtlasRecord[] = [],
+  relationships: AtlasRelationship[] = []
+): { person: AtlasPerson; date: ConfirmedDate } | null {
+  return people.flatMap((person) => {
+    const date = getConfirmedPersonDate(person, evidence, relationships);
+    return date ? [{ person, date }] : [];
+  }).sort((a, b) =>
+    a.date.timestamp - b.date.timestamp || a.person.name.localeCompare(b.person.name, 'bs')
+  )[0] ?? null;
+}
+
+export function getOldestPerson(
+  people: AtlasPerson[],
+  evidence: AtlasRecord[] = [],
+  relationships: AtlasRelationship[] = []
+): AtlasPerson | null {
+  return getOldestPersonWithDate(people, evidence, relationships)?.person ?? null;
+}
+
+function isBurgerOrMulalicFamily(person: AtlasPerson): boolean {
+  const record = person.record;
+  const familyText = normalizeAtlasText([
+    record.branchScope,
+    record.family,
+    record.familyName,
+    record.surname,
+    record.lastName,
+    record.branch,
+    record.group,
+    person.name
+  ].map((value) => atlasText(value)).join(' '));
+  return /burger|mulali[cć]/.test(familyText);
+}
+
+export function getOldestFamilyPersonWithDate(
+  people: AtlasPerson[],
+  evidence: AtlasRecord[] = [],
+  relationships: AtlasRelationship[] = []
+): { person: AtlasPerson; date: ConfirmedDate } | null {
+  return getOldestPersonWithDate(people.filter(isBurgerOrMulalicFamily), evidence, relationships);
+}
+
+export function getOldestFamilyPerson(
+  people: AtlasPerson[],
+  evidence: AtlasRecord[] = [],
+  relationships: AtlasRelationship[] = []
+): AtlasPerson | null {
+  return getOldestFamilyPersonWithDate(people, evidence, relationships)?.person ?? null;
 }
 
 export function normalizeAtlasText(value: string): string {

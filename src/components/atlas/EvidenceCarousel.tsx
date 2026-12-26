@@ -11,6 +11,8 @@ import Lightbox, {
 import Zoom from 'yet-another-react-lightbox/plugins/zoom';
 import Rotate from 'yet-another-react-lightbox/plugins/rotate';
 import VerificationSeal from './VerificationSeal';
+import SafeMediaImage from './SafeMediaImage';
+import { useResolvedMedia } from './useMediaSource';
 import {
   evidenceDescription,
   evidenceKindLabel,
@@ -34,6 +36,8 @@ export default function EvidenceCarousel({
   autoPlay = false,
   label = 'Arhivski dokumenti'
 }: EvidenceCarouselProps) {
+  const resolvedItems = useResolvedMedia(items);
+  const lightboxItems = resolvedItems.filter((item) => item.src.length > 0);
   const count = items.length + records.length;
   const plugins = useMemo(
     () => (autoPlay ? [Autoplay({ delay: 3600, stopOnInteraction: false })] : []),
@@ -45,7 +49,6 @@ export default function EvidenceCarousel({
   );
   const [selectedSlide, setSelectedSlide] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const lightboxItems = items;
 
   useEffect(() => {
     if (!emblaApi) return;
@@ -72,6 +75,11 @@ export default function EvidenceCarousel({
     }
   }
 
+  function openLightbox(item: AtlasMediaItem): void {
+    const index = lightboxItems.findIndex((candidate) => candidate.id === item.id);
+    if (index >= 0) setLightboxIndex(index);
+  }
+
   return (
     <div className={`atlas-carousel${compact ? ' atlas-carousel-compact' : ''}`}>
       <div
@@ -84,7 +92,7 @@ export default function EvidenceCarousel({
         onKeyDown={handleKeyboard}
       >
         <div className="atlas-carousel-container">
-          {items.map((item, index) => (
+          {resolvedItems.map((item, index) => (
             <div
               className="atlas-carousel-slide"
               role="group"
@@ -96,12 +104,18 @@ export default function EvidenceCarousel({
                 <button
                   type="button"
                   className="atlas-media-button"
-                  onClick={() => setLightboxIndex(index)}
+                  onClick={() => openLightbox(item)}
                   aria-label={`Otvori ${item.title} u Lightboxu`}
+                  disabled={!item.src}
                 >
-                  <img src={item.src} alt={item.title} className="atlas-media-image" />
+                  <SafeMediaImage
+                    item={item}
+                    alt={item.title}
+                    className="atlas-media-image"
+                    fallback={<span className="atlas-media-fallback">Slika nije dostupna</span>}
+                  />
                 </button>
-              ) : (
+              ) : item.src ? (
                 <a
                   className="atlas-document-card"
                   href={item.src}
@@ -112,13 +126,20 @@ export default function EvidenceCarousel({
                   <span className="atlas-document-icon" aria-hidden="true">DOC</span>
                   <span>{item.title}</span>
                 </a>
+              ) : (
+                <span className="atlas-media-fallback">Dokument nije dostupan</span>
               )}
               <div className="atlas-carousel-caption">
                 <strong>{item.title}</strong>
                 <span className="atlas-mono">
                   {[item.date, item.location, item.sourceType].filter(Boolean).join(' · ')}
                 </span>
-                <button type="button" className="atlas-lightbox-open" onClick={() => setLightboxIndex(index)}>
+                <button
+                  type="button"
+                  className="atlas-lightbox-open"
+                  onClick={() => openLightbox(item)}
+                  disabled={!item.src}
+                >
                   Otvori Lightbox
                 </button>
               </div>

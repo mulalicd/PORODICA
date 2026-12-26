@@ -1,9 +1,12 @@
 'use client';
 
 import EvidenceCarousel from './EvidenceCarousel';
+import SafeMediaImage from './SafeMediaImage';
 import VerificationSeal from './VerificationSeal';
 import {
   evidenceDescription,
+  evidenceForPerson,
+  evidenceForPersonWithRelationships,
   evidenceKindLabel,
   evidenceTitle,
   mediaForEvidence,
@@ -61,14 +64,9 @@ export default function PersonInspector({
     const id = relationship.fromId === person.id ? relationship.toId : relationship.fromId;
     return [{ id, relationship }];
   });
-  const personEvidence = evidence.filter((item) => item.subjectPersonId === person.id);
-  const relationshipIds = new Set(linked.map((relationship) => relationship.id));
-  const linkedEvidence = evidence.filter(
-    (item) =>
-      item.subjectPersonId === person.id ||
-      (typeof item.subjectRelationshipId === 'string' && relationshipIds.has(item.subjectRelationshipId))
-  );
-  const media = mediaForPerson(evidence, person.id);
+  const personEvidence = evidenceForPerson(evidence, person);
+  const linkedEvidence = evidenceForPersonWithRelationships(evidence, person, relationships);
+  const media = mediaForPerson(evidence, person, relationships);
   const portrait = media.find((item) => item.kind === 'image');
   const mediaRecords = personEvidence.filter((item) => mediaForEvidence([item]).length === 0);
   const timeline = [
@@ -120,9 +118,12 @@ export default function PersonInspector({
       </div>
       <section className="atlas-inspector-card atlas-inspector-profile">
         <div className="atlas-portrait" aria-hidden="true">
-          {portrait
-            ? <img src={portrait.src} alt="" className="atlas-portrait-photo" />
-            : initials(person.name)}
+          <SafeMediaImage
+            item={portrait}
+            alt=""
+            className="atlas-portrait-photo"
+            fallback={initials(person.name)}
+          />
         </div>
         <div>
           <h2>{person.name}</h2>

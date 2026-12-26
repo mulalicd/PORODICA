@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { auth } from '../lib/firebase';
 
 type TreeRecord = Record<string, unknown>;
 type EvidenceFilter = 'all' | 'sourced' | 'unconfirmed';
@@ -531,14 +532,19 @@ export default function FamilyTree({
       return;
     }
     let active = true;
-    fetch(`/api/local-media?personId=${encodeURIComponent(selectedPersonId)}`)
-      .then((res) => (res.ok ? res.json() : { items: [] }))
-      .then((data) => {
+    const loadMedia = async (): Promise<void> => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        const response = await fetch(`/api/local-media?personId=${encodeURIComponent(selectedPersonId)}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        const data = response.ok ? await response.json() : { items: [] };
         if (active) setMediaItems(Array.isArray(data.items) ? data.items : []);
-      })
-      .catch(() => {
+      } catch {
         if (active) setMediaItems([]);
-      });
+      }
+    };
+    void loadMedia();
     return () => {
       active = false;
     };

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, type CSSProperties } from 'react';
+import BrandLogo from '../BrandLogo';
 import type { AtlasTheme } from './FamilyAtlas';
 import type { AtlasWorkspace } from './AtlasHeader';
 
@@ -57,7 +58,7 @@ export default function NavOverlay({
   return (
     <div className="atlas-nav-overlay" role="dialog" aria-modal="true" aria-label="Navigacija arhivom">
       <div className="atlas-nav-overlay-topline">
-        <span className="atlas-eyebrow">ROOTS · Porodica Mulalić</span>
+        <span className="atlas-eyebrow atlas-nav-brand"><BrandLogo className="atlas-brand-mark atlas-brand-mark-small" /> Porodica</span>
         <button type="button" className="atlas-icon-button" onClick={onClose} aria-label="Zatvori navigaciju" autoFocus>×</button>
       </div>
       <nav className="atlas-nav-overlay-links" aria-label="Glavna navigacija">
@@ -76,7 +77,7 @@ export default function NavOverlay({
       </nav>
       <div className="atlas-nav-overlay-footer">
         <button type="button" className="atlas-button atlas-button-ghost" onClick={() => onNavigate('exports')}>Export / Print</button>
-        <button type="button" className="atlas-button atlas-button-ghost" onClick={onToggleTheme}>{theme === 'dark' ? 'Modern Atlas' : 'Cinematic Heritage'}</button>
+        <button type="button" className="atlas-button atlas-button-ghost" onClick={onToggleTheme}>Dark / Light</button>
         <button type="button" className="atlas-button atlas-button-ghost" onClick={() => void onSignOut()}>Odjavi se</button>
       </div>
     </div>

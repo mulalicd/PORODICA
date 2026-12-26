@@ -50,12 +50,12 @@ export default function CinematicLoader({ onComplete }: { onComplete?: () => voi
       className={`cinematic-loader${leaving ? ' cinematic-loader-leaving' : ''}`}
       role="status"
       aria-live="polite"
-      aria-label="Učitavanje ROOTS arhiva"
+      aria-label="Učitavanje Porodica arhiva"
     >
       <div className="cinematic-loader-atmosphere" aria-hidden="true" />
       <div className="cinematic-loader-content">
-        <span className="cinematic-loader-brand">ROOTS</span>
-        <span className="cinematic-loader-kicker">Porodica Mulalić · Digitalni arhiv</span>
+        <span className="cinematic-loader-brand">Porodica</span>
+        <span className="cinematic-loader-kicker">Digitalni porodični arhiv</span>
         <strong className="cinematic-loader-count">{String(progress).padStart(3, '0')}</strong>
         <div className="cinematic-loader-track" aria-hidden="true">
           <span style={{ width: `${progress}%` }} />

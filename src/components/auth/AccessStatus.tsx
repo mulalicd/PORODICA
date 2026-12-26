@@ -1,5 +1,6 @@
 'use client';
 
+import BrandLogo from '../BrandLogo';
 import type { AtlasTheme } from '../atlas/FamilyAtlas';
 import RevealText from '../atlas/RevealText';
 
@@ -31,11 +32,11 @@ export default function AccessStatus({
       </div>
       <header className="auth-gate-header">
         <div className="atlas-brand">
-          <span className="atlas-brand-mark">R</span>
-          <span><strong>ROOTS</strong><small>Porodica Mulalić</small></span>
+          <BrandLogo className="atlas-brand-mark" />
+          <span><strong>Porodica</strong></span>
         </div>
         <button type="button" className="atlas-theme-toggle" onClick={onToggleTheme}>
-          {theme === 'dark' ? 'Modern Atlas' : 'Cinematic Heritage'}
+          Dark / Light
         </button>
       </header>
       <section className="access-status-card">
