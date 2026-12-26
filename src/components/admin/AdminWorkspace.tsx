@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import SubmissionPanel from '../SubmissionPanel';
 import CountUp from './CountUp';
+import KnowledgeBaseEditor from './KnowledgeBaseEditor';
 import RevealText from '../atlas/RevealText';
 import {
   getAdminOverview,
@@ -38,6 +39,7 @@ export default function AdminWorkspace({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyUid, setBusyUid] = useState('');
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,6 +129,11 @@ export default function AdminWorkspace({
         <div className="atlas-button-row">
           <button type="button" className="atlas-button atlas-button-ghost" onClick={onBack}>Povratak na Atlas</button>
           <button type="button" className="atlas-button atlas-button-primary" onClick={onExport}>Export / Print</button>
+          {appUser.role === 'admin' && appUser.status === 'active' ? (
+            <button type="button" className="atlas-button atlas-button-ghost" aria-pressed={knowledgeOpen} onClick={() => setKnowledgeOpen(!knowledgeOpen)}>
+              {knowledgeOpen ? 'Pregled arhiva' : 'Uređivanje baze'}
+            </button>
+          ) : null}
         </div>
       </div>
       {error ? <p className="atlas-message" role="alert">{error}</p> : null}
@@ -140,6 +147,14 @@ export default function AdminWorkspace({
         ))}
       </section>
 
+      {knowledgeOpen && appUser.role === 'admin' && appUser.status === 'active' ? (
+        <KnowledgeBaseEditor
+          currentUser={currentUser}
+          overview={overview ?? { users: [], persons: [], relationships: [], evidence: [], submissions: [] }}
+          onChanged={load}
+        />
+      ) : (
+        <>
       <section className="atlas-admin-section" aria-labelledby="pending-access-title">
         <div className="atlas-section-heading">
           <div><span className="atlas-eyebrow">Zahtjevi za pristup</span><h2 id="pending-access-title">Pending registracije</h2></div>
@@ -203,6 +218,8 @@ export default function AdminWorkspace({
           />
         ) : <p className="atlas-muted">Moderacija će biti dostupna nakon učitavanja statistike.</p>}
       </section>
+        </>
+      )}
 
       <section className="atlas-admin-section atlas-admin-quick-actions" aria-label="Brze akcije">
         <button type="button" className="atlas-button atlas-button-primary" onClick={onBack}>Digitalni Porodični Atlas</button>

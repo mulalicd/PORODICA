@@ -13,6 +13,10 @@ export interface AtlasPerson {
   deathPlace: string;
   branchScope: string;
   generation: number;
+  confidence?: string;
+  confidenceLabel?: string;
+  burialPlot?: string;
+  family?: string;
 }
 
 export interface AtlasRelationship {
@@ -91,7 +95,11 @@ export function mapAtlasPeople(records: AtlasRecord[]): AtlasPerson[] {
       branchScope: atlasText(record.branchScope, 'default'),
       generation: typeof record.generation === 'number' && Number.isFinite(record.generation)
         ? Math.max(0, Math.floor(record.generation))
-        : 0
+        : 0,
+      confidence: atlasText(record.confidence),
+      confidenceLabel: atlasText(record.confidenceLabel),
+      burialPlot: atlasText(record.burialPlot) || atlasText(record.cemetery),
+      family: atlasText(record.family) || atlasText(record.branchScope)
     };
   });
 }
@@ -143,10 +151,23 @@ export function evidenceDescription(evidence: AtlasRecord): string {
 }
 
 export function evidenceKindLabel(evidence: AtlasRecord): string {
+  if (evidence.recordType === 'burial_plot') return 'Grobljanska parcela';
+  if (evidence.recordType === 'forensic_correction') return 'Forenzička ispravka';
   if (evidence.kind === 'primary_source') return 'Primary source';
   if (evidence.kind === 'record') return 'Record';
   if (evidence.kind === 'unconfirmed_claim') return 'Unconfirmed claim';
   return 'Evidence';
+}
+
+export function confidenceBadgeText(value: unknown): string {
+  const label = atlasText(value).toLocaleLowerCase('bs');
+  if (label.includes('primarni')) return 'PRIMARNI';
+  if (label.includes('porodična baza') || label.includes('porodicna baza')) return 'PORODIČNA BAZA';
+  if (label.includes('predanj') || label.includes('novinski')) return 'PREDANJE';
+  if (label.includes('vanjski')) return 'VANJSKI IZVOR';
+  if (label.includes('kandidat') || label.includes('nepotvr')) return 'KANDIDAT';
+  if (label.includes('nepoznato')) return 'NEPOZNATO';
+  return atlasText(value, 'NEPOZNATO').toUpperCase();
 }
 
 function isAtlasPerson(value: AtlasRecord | AtlasPerson): value is AtlasPerson {
@@ -216,6 +237,8 @@ const MEDIA_KEYS = [
   'documentUrl',
   'recordReference',
   'sourceRef',
+  'localPath',
+  'sourceFile',
   'storagePath',
   'photo',
   'portrait',

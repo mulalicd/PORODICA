@@ -21,6 +21,7 @@ import {
   evidenceDescription,
   evidenceKindLabel,
   evidenceTitle,
+  confidenceBadgeText,
   filterAtlasPeople,
   getAtlasBranches,
   getOldestFamilyPersonWithDate,
@@ -401,6 +402,7 @@ export default function AtlasHome({
                   <article className="atlas-evidence-row" key={String(item.evidenceId ?? index)}>
                     <div className="atlas-badge-row">
                       <span className={`atlas-badge ${item.kind === 'unconfirmed_claim' ? 'atlas-badge-warning' : 'atlas-badge-neutral'}`}>{evidenceKindLabel(item)}</span>
+                      {item.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence">{confidenceBadgeText(item.confidenceLabel)}</span> : null}
                       <VerificationSeal compact />
                     </div>
                     <strong>{evidenceTitle(item)}</strong>

@@ -9,6 +9,7 @@ import {
   evidenceForPersonWithRelationships,
   evidenceKindLabel,
   evidenceTitle,
+  confidenceBadgeText,
   mediaForEvidence,
   mediaForPerson,
   type AtlasPerson,
@@ -132,6 +133,8 @@ export default function PersonInspector({
           </p>
           <div className="atlas-badge-row">
             <span className="atlas-badge atlas-badge-private">OD-01 · {person.private ? 'Privatno' : 'Javno'}</span>
+            {person.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence" title={person.confidenceLabel}>{confidenceBadgeText(person.confidenceLabel)}</span> : null}
+            {person.burialPlot ? <span className="atlas-badge atlas-badge-neutral">{person.burialPlot}</span> : null}
             {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09 · Unresolved</span> : null}
           </div>
         </div>
@@ -179,6 +182,8 @@ export default function PersonInspector({
                   <span className={`atlas-badge ${item.kind === 'unconfirmed_claim' ? 'atlas-badge-warning' : 'atlas-badge-neutral'}`}>
                     {evidenceKindLabel(item)}
                   </span>
+                  {item.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence">{confidenceBadgeText(item.confidenceLabel)}</span> : null}
+                  {item.forensicCorrection ? <span className="atlas-badge atlas-badge-warning">FORENZIČKA</span> : null}
                   <VerificationSeal compact />
                 </div>
                 <strong>{evidenceTitle(item)}</strong>

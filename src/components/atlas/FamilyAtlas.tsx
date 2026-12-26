@@ -22,6 +22,7 @@ import {
   getAtlasGenerations,
   getSpotlightRelation,
   evidenceForPersonWithRelationships,
+  confidenceBadgeText,
   mapAtlasPeople,
   mediaForPerson,
   mapAtlasRelationships,
@@ -118,6 +119,7 @@ function PersonNode({ data }: NodeProps<AtlasNodeData>) {
           </div>
           <div className="atlas-node-badges">
             <span className="atlas-badge atlas-badge-private">OD-01</span>
+            {person.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence" title={person.confidenceLabel}>{confidenceBadgeText(person.confidenceLabel)}</span> : null}
             {person.placeholder ? <span className="atlas-badge atlas-badge-warning">OD-09</span> : null}
           </div>
         </div>

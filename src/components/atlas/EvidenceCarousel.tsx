@@ -17,6 +17,7 @@ import {
   evidenceDescription,
   evidenceKindLabel,
   evidenceTitle,
+  confidenceBadgeText,
   type AtlasMediaItem,
   type AtlasRecord
 } from './atlasModel';
@@ -157,6 +158,7 @@ export default function EvidenceCarousel({
                 <span className={`atlas-badge atlas-badge-${record.kind === 'unconfirmed_claim' ? 'warning' : 'neutral'}`}>
                   {evidenceKindLabel(record)}
                 </span>
+                {record.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence">{confidenceBadgeText(record.confidenceLabel)}</span> : null}
                 <strong>{evidenceTitle(record)}</strong>
                 <p>{evidenceDescription(record)}</p>
               </div>

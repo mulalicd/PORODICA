@@ -16,7 +16,8 @@
     "test:poc5:rules": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc5.rules.test.js\"",
     "test:poc6": "jest --runInBand tests/poc6.atlas.test.js",
     "test:poc7": "firebase emulators:exec --only firestore \"jest --runInBand tests/poc7.auth-rules.test.js\"",
-    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules && npm run test:poc5 && npm run test:poc5:rules && npm run test:poc6 && npm run test:poc7"
+    "test:poc8": "jest --runInBand tests/poc8.knowledge.test.js tests/poc8.store.test.js",
+    "test": "npm run test:poc1 && npm run test:poc2 && npm run test:poc3 && npm run test:poc4 && npm run test:poc4:rules && npm run test:poc5 && npm run test:poc5:rules && npm run test:poc6 && npm run test:poc7 && npm run test:poc8"
   },
   "dependencies": {
     "elkjs": "0.12.2",

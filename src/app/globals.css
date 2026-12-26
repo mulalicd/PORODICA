@@ -2805,6 +2805,149 @@ body {
   opacity: 0.6;
 }
 
+.atlas-badge-confidence {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.atlas-notice {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--gold);
+  border-radius: 0.75rem;
+  color: var(--gold-bright);
+  background: var(--surface);
+}
+
+.atlas-knowledge-editor {
+  display: grid;
+  gap: 1.25rem;
+  width: 100%;
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+}
+
+.atlas-editor-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.atlas-editor-tab {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0.55rem 0.9rem;
+}
+
+.atlas-editor-tab-active {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+  background: var(--surface-elevated);
+}
+
+.atlas-editor-form {
+  display: grid;
+  gap: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  padding: clamp(16px, 2vw, 24px);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+}
+
+.atlas-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+}
+
+.atlas-editor-form label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.atlas-editor-form input,
+.atlas-editor-form select,
+.atlas-editor-form textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  padding: 0.7rem;
+  font-size: 15px;
+}
+
+.atlas-import-dropzone {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  border: 1px dashed var(--gold);
+  border-radius: 1rem;
+  background: var(--surface-elevated);
+  padding: 2rem 1rem;
+  text-align: center;
+}
+
+.atlas-import-dropzone input {
+  max-width: 100%;
+}
+
+.atlas-import-preview {
+  display: grid;
+  gap: 1rem;
+}
+
+.atlas-import-changes {
+  display: grid;
+  gap: 0.45rem;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.atlas-import-changes > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.45rem 0;
+  font-size: 13px;
+}
+
+.atlas-import-changes code {
+  color: var(--text-muted);
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.atlas-import-warnings {
+  color: var(--gold-bright);
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .atlas-editor-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .atlas-import-changes > div {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .atlas-import-changes code {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 1199px) {
   .atlas-span-4 {
     grid-column: span 6;
