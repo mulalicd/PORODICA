@@ -4,14 +4,13 @@ import EvidenceCarousel from './EvidenceCarousel';
 import SafeMediaImage from './SafeMediaImage';
 import VerificationSeal from './VerificationSeal';
 import {
-  evidenceDescription,
-  evidenceForPerson,
   evidenceForPersonWithRelationships,
   evidenceKindLabel,
-  evidenceTitle,
   confidenceBadgeText,
-  mediaForEvidence,
+  evidenceEventDate,
+  historicalDate,
   mediaForPerson,
+  partitionEvidenceForInspector,
   type AtlasPerson,
   type AtlasRecord,
   type AtlasRelationship
@@ -65,26 +64,38 @@ export default function PersonInspector({
     const id = relationship.fromId === person.id ? relationship.toId : relationship.fromId;
     return [{ id, relationship }];
   });
-  const personEvidence = evidenceForPerson(evidence, person);
   const linkedEvidence = evidenceForPersonWithRelationships(evidence, person, relationships);
-  const media = mediaForPerson(evidence, person, relationships);
-  const portrait = media.find((item) => item.kind === 'image');
-  const mediaRecords = personEvidence.filter((item) => mediaForEvidence([item]).length === 0);
-  const timeline = [
-    person.birth ? { date: person.birth, label: `Rođena/rođen${person.birthPlace ? ` · ${person.birthPlace}` : ''}` } : null,
-    person.death ? { date: person.death, label: `Preminula/preminuo${person.deathPlace ? ` · ${person.deathPlace}` : ''}` } : null,
-    ...linkedEvidence.flatMap((item) => {
-      const date =
-        typeof item.recordedAt === 'string'
-          ? item.recordedAt
-          : typeof item.createdAt === 'string'
-            ? item.createdAt
-            : typeof item.date === 'string'
-              ? item.date
-              : '';
-      return date ? [{ date, label: evidenceTitle(item) }] : [];
-    })
-  ].filter((entry): entry is { date: string; label: string } => entry !== null);
+  const { media, records: mediaRecords } = partitionEvidenceForInspector(linkedEvidence);
+  const portrait = mediaForPerson(evidence, person, relationships).find((item) => item.kind === 'image');
+  const timeline: Array<{ date: string; label: string }> = [];
+  const timelineKeys = new Set<string>();
+  function addTimeline(value: unknown, label: string): void {
+    const date = historicalDate(value);
+    const key = `${date}|${label}`;
+    if (!date || timelineKeys.has(key)) return;
+    timelineKeys.add(key);
+    timeline.push({ date, label });
+  }
+  addTimeline(person.birth, `Rođena/rođen${person.birthPlace ? ` · ${person.birthPlace}` : ''}`);
+  for (const { id, relationship } of partners) {
+    addTimeline(relationship.record.marriageDate, `Brak · ${personName(id)}`);
+  }
+  addTimeline(person.death, `Preminula/preminuo${person.deathPlace ? ` · ${person.deathPlace}` : ''}`);
+  addTimeline(person.burialDate, `Sahrana${person.burialPlot ? ` · ${person.burialPlot}` : ''}`);
+  for (const item of linkedEvidence) {
+    addTimeline(evidenceEventDate(item), 'Arhivski događaj');
+  }
+  const confirmedEvidenceCount = linkedEvidence.filter(
+    (item) => item.kind === 'primary_source' || item.kind === 'record'
+  ).length;
+  const sourceKinds = [...new Set(linkedEvidence.map((item) => evidenceKindLabel(item)))];
+  const confidenceLabels = [
+    ...new Set(
+      linkedEvidence
+        .map((item) => (typeof item.confidenceLabel === 'string' ? item.confidenceLabel : ''))
+        .filter(Boolean)
+    )
+  ];
 
   function relationshipChips(
     title: string,
@@ -129,7 +140,7 @@ export default function PersonInspector({
         <div>
           <h2>{person.name}</h2>
           <p className="atlas-mono">
-            {[person.birth, person.death].filter(Boolean).join(' – ') || person.id}
+            {[historicalDate(person.birth), historicalDate(person.death)].filter(Boolean).join(' – ') || person.id}
           </p>
           <div className="atlas-badge-row">
             <span className="atlas-badge atlas-badge-private">OD-01 · {person.private ? 'Privatno' : 'Javno'}</span>
@@ -176,20 +187,16 @@ export default function PersonInspector({
           {linkedEvidence.length === 0 ? (
             <p className="atlas-muted">Nema evidentiranih izvora.</p>
           ) : (
-            linkedEvidence.map((item, index) => (
-              <article className="atlas-evidence-row" key={String(item.evidenceId ?? index)}>
-                <div className="atlas-badge-row">
-                  <span className={`atlas-badge ${item.kind === 'unconfirmed_claim' ? 'atlas-badge-warning' : 'atlas-badge-neutral'}`}>
-                    {evidenceKindLabel(item)}
-                  </span>
-                  {item.confidenceLabel ? <span className="atlas-badge atlas-badge-confidence">{confidenceBadgeText(item.confidenceLabel)}</span> : null}
-                  {item.forensicCorrection ? <span className="atlas-badge atlas-badge-warning">FORENZIČKA</span> : null}
-                  <VerificationSeal compact />
-                </div>
-                <strong>{evidenceTitle(item)}</strong>
-                <p>{evidenceDescription(item)}</p>
-              </article>
-            ))
+            <>
+              <div className="atlas-badge-row">
+                <span className="atlas-badge atlas-badge-neutral">{linkedEvidence.length} dokaza</span>
+                <span className="atlas-badge atlas-badge-private">{confirmedEvidenceCount} potvrđenih</span>
+                {sourceKinds.map((label) => <span className="atlas-badge atlas-badge-neutral" key={label}>{label}</span>)}
+                {confidenceLabels.map((label) => <span className="atlas-badge atlas-badge-confidence" title={label} key={label}>{confidenceBadgeText(label)}</span>)}
+                <VerificationSeal compact />
+              </div>
+              <p className="atlas-muted">Puni zapisi dokaza su prikazani samo u sekciji Foto i dokumentarni dokazi.</p>
+            </>
           )}
         </div>
       </section>

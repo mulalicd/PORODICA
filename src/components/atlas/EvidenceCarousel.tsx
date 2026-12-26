@@ -132,6 +132,7 @@ export default function EvidenceCarousel({
               )}
               <div className="atlas-carousel-caption">
                 <strong>{item.title}</strong>
+                {item.evidence ? <p>{evidenceDescription(item.evidence)}</p> : null}
                 <span className="atlas-mono">
                   {[item.date, item.location, item.sourceType].filter(Boolean).join(' · ')}
                 </span>

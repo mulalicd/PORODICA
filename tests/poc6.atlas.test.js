@@ -1,4 +1,6 @@
 const {
+  evidenceEventDate,
+  evidenceForPersonWithRelationships,
   filterAtlasPeople,
   getAtlasBranches,
   getAtlasGenerations,
@@ -6,12 +8,23 @@ const {
   getOldestPerson,
   getRelatedPersonIds,
   getSpotlightRelation,
+  historicalDate,
   mapAtlasPeople,
   mapAtlasRelationships,
   mediaForEvidence,
-  mediaForPerson
+  mediaForPerson,
+  partitionEvidenceForInspector
 } = require('../src/components/atlas/atlasModel');
-const { ATLAS_NODE_WIDTH, fallbackAtlasLayout, layoutAtlasPeople } = require('../src/components/atlas/atlasLayout');
+const {
+  ATLAS_NODE_HEIGHT,
+  ATLAS_NODE_WIDTH,
+  ATLAS_PARTNER_GAP,
+  alignAtlasPartners,
+  atlasPartnerCenterForPerson,
+  atlasPartnerPairForRelationship,
+  fallbackAtlasLayout,
+  layoutAtlasPeople
+} = require('../src/components/atlas/atlasLayout');
 const { getAtlasLayoutProfile, isAtlasDesktop } = require('../src/components/atlas/atlasResponsive');
 
 const people = mapAtlasPeople([
@@ -200,4 +213,147 @@ test('selects only confirmed Burger and Mulalić dates and never falls back to a
   expect(oldest?.person.id).toBe('burger');
   expect(getOldestPerson([people[3]], evidence)).toBeNull();
   expect(getOldestFamilyPersonWithDate([people[0]], evidence)).toBeNull();
+});
+
+test('rejects import timestamps and uses only explicit historical event dates', () => {
+  expect(historicalDate('2026-12-25T20:55:30.577Z')).toBe('');
+  expect(historicalDate('2026-12-25 20:55:30')).toBe('');
+  expect(historicalDate('14. 4. 1926.')).toBe('14. 4. 1926.');
+  expect(evidenceEventDate({ eventDate: '1926-04-14', createdAt: '2026-12-25T20:55:30.577Z' })).toBe('1926-04-14');
+  expect(evidenceEventDate({ recordedAt: '1926-04-14', createdAt: '2026-12-25T20:55:30.577Z' })).toBe('');
+  expect(evidenceEventDate({ eventDate: '2026-12-25T20:55:30.577Z' })).toBe('');
+});
+
+test('uses historical event dates in media captions instead of import timestamps', () => {
+  const [media] = mediaForEvidence([
+    {
+      evidenceId: 'ev-date',
+      recordReference: 'https://example.invalid/record.pdf',
+      eventDate: '1926-04-14',
+      createdAt: '2026-12-25T20:55:30.577Z'
+    }
+  ]);
+  expect(media.date).toBe('1926-04-14');
+  const [withoutHistoricalDate] = mediaForEvidence([
+    {
+      evidenceId: 'ev-import-only',
+      recordReference: 'https://example.invalid/record.pdf',
+      createdAt: '2026-12-25T20:55:30.577Z'
+    }
+  ]);
+  expect(withoutHistoricalDate.date).toBe('');
+});
+
+test('partitions each evidence record into one inspector carousel entry', () => {
+  const partitioned = partitionEvidenceForInspector([
+    {
+      evidenceId: 'ev-1',
+      kind: 'record',
+      recordReference: 'https://example.invalid/record.pdf',
+      title: 'Synthetic record',
+      description: 'Synthetic description'
+    },
+    { evidenceId: 'ev-1', kind: 'record', recordReference: 'https://example.invalid/duplicate.pdf' },
+    { evidenceId: 'ev-2', kind: 'unconfirmed_claim', claim: 'Synthetic claim' }
+  ]);
+  expect(partitioned.media).toHaveLength(1);
+  expect(partitioned.media[0].evidence.evidenceId).toBe('ev-1');
+  expect(partitioned.records.map((record) => record.evidenceId)).toEqual(['ev-2']);
+});
+
+test('deduplicates evidence linked directly and through a relationship', () => {
+  const person = mapAtlasPeople([{ personId: 'p1', displayName: 'Test Person A' }])[0];
+  const linkedRelationships = mapAtlasRelationships([
+    {
+      relationshipId: 'rel-1',
+      fromPersonId: 'p1',
+      toPersonId: 'p2',
+      direction: 'parent_to_child',
+      role: 'partner',
+      relationshipType: 'marriage'
+    }
+  ]);
+  const linked = evidenceForPersonWithRelationships(
+    [
+      { evidenceId: 'ev-1', subjectPersonId: 'p1', kind: 'record', recordReference: 'first' },
+      { evidenceId: 'ev-1', subjectRelationshipId: 'rel-1', kind: 'record', recordReference: 'second' }
+    ],
+    person,
+    linkedRelationships
+  );
+  expect(linked).toHaveLength(1);
+});
+
+test('aligns partners with a fixed gap and computes their child-line midpoint', () => {
+  const couplePeople = mapAtlasPeople([
+    { personId: 'p1', displayName: 'Test Parent A' },
+    { personId: 'p2', displayName: 'Test Parent B' },
+    { personId: 'p3', displayName: 'Test Child' },
+    { personId: 'p4', displayName: 'Test Single' }
+  ]);
+  const coupleRelationships = mapAtlasRelationships([
+    {
+      relationshipId: 'partner-1',
+      fromPersonId: 'p1',
+      toPersonId: 'p2',
+      direction: 'parent_to_child',
+      role: 'partner',
+      relationshipType: 'marriage'
+    },
+    {
+      relationshipId: 'parent-1',
+      fromPersonId: 'p1',
+      toPersonId: 'p3',
+      direction: 'parent_to_child',
+      role: 'parent',
+      relationshipType: 'biological'
+    }
+  ]);
+  const initial = new Map([
+    ['p1', { x: 0, y: 0 }],
+    ['p2', { x: 600, y: 400 }],
+    ['p3', { x: 0, y: 400 }],
+    ['p4', { x: 900, y: 0 }]
+  ]);
+  const aligned = alignAtlasPartners(initial, couplePeople, coupleRelationships);
+  const left = aligned.get('p1');
+  const right = aligned.get('p2');
+  expect(left.y).toBe(right.y);
+  expect(right.x - left.x).toBe(ATLAS_NODE_WIDTH + ATLAS_PARTNER_GAP);
+  const pair = atlasPartnerPairForRelationship(coupleRelationships[0], aligned);
+  expect(pair.leftId).toBe('p1');
+  expect(pair.center).toEqual({
+    x: (left.x + ATLAS_NODE_WIDTH + right.x) / 2,
+    y: left.y + ATLAS_NODE_HEIGHT
+  });
+  expect(atlasPartnerCenterForPerson('p1', coupleRelationships, aligned)).toEqual(pair.center);
+});
+
+test('keeps partners on one row after the ELK layout', async () => {
+  const couplePeople = mapAtlasPeople([
+    { personId: 'p1', displayName: 'Test Parent A' },
+    { personId: 'p2', displayName: 'Test Parent B' },
+    { personId: 'p3', displayName: 'Test Child' }
+  ]);
+  const coupleRelationships = mapAtlasRelationships([
+    {
+      relationshipId: 'partner-1',
+      fromPersonId: 'p1',
+      toPersonId: 'p2',
+      direction: 'parent_to_child',
+      role: 'partner',
+      relationshipType: 'marriage'
+    },
+    {
+      relationshipId: 'parent-1',
+      fromPersonId: 'p1',
+      toPersonId: 'p3',
+      direction: 'parent_to_child',
+      role: 'parent',
+      relationshipType: 'biological'
+    }
+  ]);
+  const layout = await layoutAtlasPeople(couplePeople, coupleRelationships);
+  expect(layout.get('p1').y).toBe(layout.get('p2').y);
+  expect(Math.abs(layout.get('p2').x - layout.get('p1').x)).toBe(ATLAS_NODE_WIDTH + ATLAS_PARTNER_GAP);
 });

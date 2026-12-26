@@ -9,6 +9,7 @@ export interface AtlasPerson {
   private: boolean;
   birth: string;
   death: string;
+  burialDate: string;
   birthPlace: string;
   deathPlace: string;
   branchScope: string;
@@ -46,6 +47,20 @@ export interface AtlasMediaItem {
 
 export function atlasText(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
+export function historicalDate(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 1000 && value <= 3000) {
+    return String(value);
+  }
+  if (typeof value !== 'string') return '';
+  const date = value.trim();
+  if (!date || /^\d{4}-\d{2}-\d{2}(?:T|\s)\d{2}:/i.test(date)) return '';
+  return date;
+}
+
+export function evidenceEventDate(record: AtlasRecord): string {
+  return historicalDate(record.eventDate);
 }
 
 export function atlasPersonId(person: AtlasRecord): string {
@@ -90,6 +105,7 @@ export function mapAtlasPeople(records: AtlasRecord[]): AtlasPerson[] {
         record.isLiving === true,
       birth: atlasText(record.birth) || atlasText(record.birthDate) || atlasText(record.born) || atlasText(record.dateOfBirth) || (typeof record.birthYear === 'number' ? String(record.birthYear) : '') || atlasText(record.roden) || atlasText(record.rođenje),
       death: atlasText(record.death) || atlasText(record.deathDate) || atlasText(record.died),
+      burialDate: historicalDate(record.burialDate) || historicalDate(record.burial),
       birthPlace: atlasText(record.birthPlace) || atlasText(record.placeOfBirth),
       deathPlace: atlasText(record.deathPlace) || atlasText(record.placeOfDeath),
       branchScope: atlasText(record.branchScope, 'default'),
@@ -313,16 +329,40 @@ export function mediaForEvidence(evidence: AtlasRecord[]): AtlasMediaItem[] {
       ...(source.storagePath ? { storagePath: source.storagePath } : {}),
       title: evidenceTitle(item),
       date:
-        atlasText(item.recordedAt) ||
-        atlasText(item.createdAt) ||
-        atlasText(item.date) ||
-        atlasText(item.submittedAt),
+        historicalDate(item.eventDate) ||
+        historicalDate(item.birthDate) ||
+        historicalDate(item.marriageDate) ||
+        historicalDate(item.deathDate) ||
+        historicalDate(item.burialDate) ||
+        historicalDate(item.recordedAt) ||
+        historicalDate(item.date) ||
+        historicalDate(item.submittedAt),
       location: atlasText(item.location) || atlasText(item.place),
       sourceType: evidenceKindLabel(item),
       kind: isImageMedia(item, source.src, source.imageHint) ? ('image' as const) : ('document' as const),
       evidence: item
     }));
   });
+}
+
+export function partitionEvidenceForInspector(
+  evidence: AtlasRecord[]
+): { media: AtlasMediaItem[]; records: AtlasRecord[] } {
+  const media: AtlasMediaItem[] = [];
+  const records: AtlasRecord[] = [];
+  const seen = new Set<string>();
+  for (const record of evidence) {
+    const key = atlasText(record.evidenceId) || atlasText(record.id) || JSON.stringify(record);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const recordMedia = mediaForEvidence([record]);
+    if (recordMedia.length === 0) {
+      records.push(record);
+    } else {
+      media.push(...recordMedia);
+    }
+  }
+  return { media, records };
 }
 
 export function evidenceForPersonWithRelationships(

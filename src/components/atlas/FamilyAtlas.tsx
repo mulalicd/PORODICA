@@ -5,6 +5,7 @@ import ReactFlow, {
   Background,
   BaseEdge,
   getBezierPath,
+  getStraightPath,
   Handle,
   MarkerType,
   MiniMap,
@@ -35,6 +36,8 @@ import {
 import {
   ATLAS_NODE_HEIGHT,
   ATLAS_NODE_WIDTH,
+  atlasPartnerCenterForPerson,
+  atlasPartnerPairForRelationship,
   fallbackAtlasLayout,
   layoutAtlasPeople,
   type AtlasLayoutPosition
@@ -76,6 +79,7 @@ interface AtlasEdgeData {
   color: string;
   gradientTo: string;
   dimmed: boolean;
+  pairCenter?: AtlasLayoutPosition;
 }
 
 const nodeTypes = { person: PersonNode };
@@ -96,7 +100,10 @@ function PersonNode({ data }: NodeProps<AtlasNodeData>) {
       className={`atlas-person-node atlas-medallion atlas-generation-${generation % 4} atlas-relation-${relation}${person.placeholder ? ' atlas-person-placeholder' : ''}${active ? ' atlas-person-active' : ''}${dimmed ? ' atlas-node-dimmed' : ''}`}
       data-person-id={person.id}
     >
-      <Handle type="target" position={Position.Top} className="atlas-handle" />
+      <Handle id="atlas-top" type="target" position={Position.Top} className="atlas-handle" />
+      <Handle id="atlas-bottom" type="source" position={Position.Bottom} className="atlas-handle" />
+      <Handle id="atlas-left" type="target" position={Position.Left} className="atlas-handle" />
+      <Handle id="atlas-right" type="source" position={Position.Right} className="atlas-handle" />
       <span className="atlas-node-generation-rail" aria-hidden="true" />
       <div className="atlas-node-content">
         <div className="atlas-node-portrait" aria-hidden="true">
@@ -124,7 +131,6 @@ function PersonNode({ data }: NodeProps<AtlasNodeData>) {
           </div>
         </div>
       </div>
-      <Handle type="source" position={Position.Bottom} className="atlas-handle" />
     </div>
   );
 }
@@ -171,14 +177,16 @@ function AtlasBezierEdge({
   markerEnd,
   data
 }: EdgeProps<AtlasEdgeData>) {
-  const [edgePath] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition
-  });
+  const [edgePath] = data?.kind === 'partner'
+    ? getStraightPath({ sourceX, sourceY, targetX, targetY })
+    : getBezierPath({
+        sourceX: data?.pairCenter?.x ?? sourceX,
+        sourceY: data?.pairCenter?.y ?? sourceY,
+        sourcePosition: data?.pairCenter ? Position.Bottom : sourcePosition,
+        targetX,
+        targetY,
+        targetPosition
+      });
   const gradientId = `atlas-edge-gradient-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   const color = data?.color ?? '#C9A25B';
   const gradientTo = data?.gradientTo ?? '#8F6F47';
@@ -245,7 +253,7 @@ export default function FamilyAtlas({
 
   useEffect(() => {
     let active = true;
-    setPositions(fallbackAtlasLayout(people));
+    setPositions(fallbackAtlasLayout(people, relationships));
     setLayoutError('');
     layoutAtlasPeople(people, relationships)
       .then((layout) => {
@@ -324,9 +332,10 @@ export default function FamilyAtlas({
 
   const edges = useMemo<Edge<AtlasEdgeData>[]>(() => {
     const visibleIds = new Set(visiblePeople.map((person) => person.id));
-    return relationships
-      .filter((relationship) => visibleIds.has(relationship.fromId) && visibleIds.has(relationship.toId))
-      .map((relationship) => {
+    const visibleRelationships = relationships.filter(
+      (relationship) => visibleIds.has(relationship.fromId) && visibleIds.has(relationship.toId)
+    );
+    return visibleRelationships.map((relationship) => {
         const relative = edgeRelation(relationship, selectedPersonId);
         const directlyConnected =
           mode === 'spotlight' &&
@@ -335,12 +344,22 @@ export default function FamilyAtlas({
           (relative === 'parent' || relative === 'partner' || relative === 'child');
         const dimmed = mode === 'spotlight' && !directlyConnected;
         const [color, gradientTo] = edgeColors(relationship, relative, directlyConnected, theme);
+        const partnerPair = relationship.kind === 'partner'
+          ? atlasPartnerPairForRelationship(relationship, positions)
+          : null;
+        const pairCenter = relationship.kind === 'parent'
+          ? atlasPartnerCenterForPerson(relationship.parentId ?? relationship.fromId, visibleRelationships, positions)
+          : null;
+        const source = partnerPair?.leftId ?? relationship.fromId;
+        const target = partnerPair?.rightId ?? relationship.toId;
         return {
           id: relationship.id,
-          source: relationship.fromId,
-          target: relationship.toId,
+          source,
+          target,
+          sourceHandle: relationship.kind === 'partner' ? 'atlas-right' : 'atlas-bottom',
+          targetHandle: relationship.kind === 'partner' ? 'atlas-left' : 'atlas-top',
           type: 'atlasBezier',
-          data: { kind: relationship.kind, label: relationship.type, color, gradientTo, dimmed },
+          data: { kind: relationship.kind, label: relationship.type, color, gradientTo, dimmed, ...(pairCenter ? { pairCenter } : {}) },
           ariaLabel: `${relationship.fromId} → ${relationship.toId}: ${relationship.type}`,
           animated: false,
           style: {
@@ -357,7 +376,7 @@ export default function FamilyAtlas({
               : { type: MarkerType.ArrowClosed, color, width: 18, height: 18 }
         };
       });
-  }, [mode, relationships, selectedPersonId, theme, visiblePeople]);
+  }, [mode, positions, relationships, selectedPersonId, theme, visiblePeople]);
 
   function clearCloseTimer(): void {
     if (closeTimerRef.current !== null) {
