@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { auth } from '../lib/firebase';
+import { useResolvedMedia } from './atlas/useMediaSource';
+import { relationshipTypeLabel, type AtlasMediaItem } from './atlas/atlasModel';
 
 type TreeRecord = Record<string, unknown>;
 type EvidenceFilter = 'all' | 'sourced' | 'unconfirmed';
@@ -212,6 +215,37 @@ function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value.length > 0 ? value : fallback;
 }
 
+function livingStatusLabel(person: TreeRecord): string {
+  const status = text(person.livingStatus);
+  if (status === 'living') return 'Živa/živ';
+  if (status === 'deceased') return 'Preminula/preminuo';
+  if (status === 'unknown') return 'Nepoznato';
+  if (person.living === true || person.isLiving === true) return 'Živa/živ';
+  if (person.living === false || person.isLiving === false) return 'Preminula/preminuo';
+  return 'Nepoznato';
+}
+
+function evidenceTypeLabel(value: string): string {
+  const labels: Record<string, string> = {
+    primary_source: 'Primarni izvor',
+    record: 'Dokumentarni zapis',
+    unconfirmed_claim: 'Nepotvrđena tvrdnja',
+    photo: 'Fotografija',
+    document: 'Dokument'
+  };
+  return labels[value.toLowerCase()] ?? (value || 'Dokaz');
+}
+
+function mediaCategoryLabel(value: string): string {
+  const labels: Record<string, string> = {
+    photo: 'Fotografija',
+    document: 'Dokument',
+    correction: 'Ispravka',
+    other: 'Ostalo'
+  };
+  return labels[value.toLowerCase()] ?? (value || 'Prilog');
+}
+
 function normalizeText(value: string): string {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
@@ -225,7 +259,7 @@ function personId(person: TreeRecord): string {
 }
 
 function personName(person: TreeRecord): string {
-  return text(person.displayName) || text(person.name) || 'Unresolved Placeholder';
+  return text(person.displayName) || text(person.name) || 'Nerešena osoba';
 }
 
 function relationshipId(relationship: TreeRecord): string {
@@ -254,6 +288,7 @@ function isLiving(person: TreeRecord): boolean {
 
 function isPrivate(person: TreeRecord): boolean {
   return (
+    person.livingStatus === 'unknown' ||
     isLiving(person) ||
     person.visibility === 'private' ||
     person.privacyClass === 'private'
@@ -310,10 +345,10 @@ function EvidenceBadges({ records }: { records: TreeRecord[] }) {
 
   return (
     <div style={badgeRowStyle}>
-      <span style={badgeNeutral}>{records.length} evidence</span>
-      {sourced > 0 && <span style={badgeSourced}>{sourced} source/record</span>}
+      <span style={badgeNeutral}>{records.length} dokaza</span>
+      {sourced > 0 && <span style={badgeSourced}>{sourced} izvor/zapis</span>}
       {unconfirmed > 0 && (
-        <span style={badgeUnconfirmed}>{unconfirmed} unconfirmed</span>
+        <span style={badgeUnconfirmed}>{unconfirmed} nepotvrđeno</span>
       )}
     </div>
   );
@@ -449,7 +484,7 @@ function SvgGenerationGraph({
 
   return (
     <div style={graphWrapperStyle}>
-      <svg width={width} height={height} role="img" aria-label="SVG family tree by generation">
+      <svg width={width} height={height} role="img" aria-label="SVG porodično stablo po generacijama">
         {edges.map((edge) => {
           const midY = (edge.y1 + edge.y2) / 2;
           return (
@@ -504,13 +539,52 @@ function SvgGenerationGraph({
                 fontSize="10"
                 fill="#475569"
               >
-                {birthYear !== null ? `b. ${birthYear}` : placeholder ? 'placeholder' : id}
+                {birthYear !== null ? `rođ. ${birthYear}` : placeholder ? 'neriješeno' : id}
               </text>
             </g>
           );
         })}
       </svg>
     </div>
+  );
+}
+
+function FamilyTreeMedia({ item }: { item: MediaItem }) {
+  const isImage = ['.jpg', '.jpeg', '.png', '.gif', '.webp'].includes(item.extension);
+  const mediaItem = useMemo<AtlasMediaItem>(() => ({
+    id: item.relativePath,
+    src: `/api/local-media?file=${encodeURIComponent(item.relativePath)}`,
+    title: item.fileName,
+    date: '',
+    location: '',
+    sourceType: item.category,
+    kind: isImage ? 'image' : 'document',
+    evidence: {}
+  }), [isImage, item]);
+  const resolvedItems = useResolvedMedia([mediaItem]);
+  const url = resolvedItems[0]?.src ?? '';
+  if (!url) return <span style={metaTextStyle}>Prilog nije dostupan</span>;
+  return (
+    <>
+      {isImage ? (
+        <a href={url} target="_blank" rel="noreferrer">
+          <img
+            src={url}
+            alt={item.fileName}
+            style={{
+              width: '100%',
+              maxHeight: '220px',
+              objectFit: 'cover',
+              borderRadius: '0.375rem',
+              border: '1px solid #cbd5e1'
+            }}
+          />
+        </a>
+      ) : null}
+      <a href={url} target="_blank" rel="noreferrer" style={{ fontSize: '0.85rem', color: '#1d4ed8' }}>
+        {item.fileName}
+      </a>
+    </>
   );
 }
 
@@ -531,14 +605,19 @@ export default function FamilyTree({
       return;
     }
     let active = true;
-    fetch(`/api/local-media?personId=${encodeURIComponent(selectedPersonId)}`)
-      .then((res) => (res.ok ? res.json() : { items: [] }))
-      .then((data) => {
+    const loadMedia = async (): Promise<void> => {
+      try {
+        const token = await auth.currentUser?.getIdToken();
+        const response = await fetch(`/api/local-media?personId=${encodeURIComponent(selectedPersonId)}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        const data = response.ok ? await response.json() : { items: [] };
         if (active) setMediaItems(Array.isArray(data.items) ? data.items : []);
-      })
-      .catch(() => {
+      } catch {
         if (active) setMediaItems([]);
-      });
+      }
+    };
+    void loadMedia();
     return () => {
       active = false;
     };
@@ -637,68 +716,68 @@ export default function FamilyTree({
     : [];
 
   return (
-    <section aria-label="Synthetic family tree">
-      <h2>Family tree</h2>
+    <section aria-label="Sintetičko porodično stablo">
+      <h2>Porodično stablo</h2>
       <div style={sectionGridStyle}>
         <div style={controlsStyle}>
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by name, person ID, or relationship ID..."
-            aria-label="Search persons and relationships"
+            placeholder="Pretraga po imenu, ID-u osobe ili ID-u veze..."
+            aria-label="Pretraga osoba i veza"
             style={searchInputStyle}
           />
-          <div style={filterGroupStyle} role="group" aria-label="View mode">
+          <div style={filterGroupStyle} role="group" aria-label="Režim prikaza">
             <button
               type="button"
               onClick={() => setViewMode('graph')}
               style={viewMode === 'graph' ? filterButtonActive : filterButtonBase}
             >
-              SVG Graph
+              SVG graf
             </button>
             <button
               type="button"
               onClick={() => setViewMode('cards')}
               style={viewMode === 'cards' ? filterButtonActive : filterButtonBase}
             >
-              Cards
+              Kartice
             </button>
           </div>
-          <div style={filterGroupStyle} role="group" aria-label="Evidence filter">
+          <div style={filterGroupStyle} role="group" aria-label="Filter dokaza">
             <button
               type="button"
               onClick={() => setEvidenceFilter('all')}
               style={evidenceFilter === 'all' ? filterButtonActive : filterButtonBase}
             >
-              All ({persons.length})
+              Sve ({persons.length})
             </button>
             <button
               type="button"
               onClick={() => setEvidenceFilter('sourced')}
               style={evidenceFilter === 'sourced' ? filterButtonActive : filterButtonBase}
             >
-              Primary source
+              Primarni izvor
             </button>
             <button
               type="button"
               onClick={() => setEvidenceFilter('unconfirmed')}
               style={evidenceFilter === 'unconfirmed' ? filterButtonActive : filterButtonBase}
             >
-              Unconfirmed
+              Nepotvrđeno
             </button>
           </div>
           <span style={metaTextStyle}>
-            Showing {visibleCount}/{persons.length} persons · {filteredRelationships.length}/{relationships.length} relationships
+            Prikazano {visibleCount}/{persons.length} osoba · {filteredRelationships.length}/{relationships.length} veza
           </span>
         </div>
 
         <div style={sectionGridStyle}>
-          <h3 style={{ margin: 0 }}>Persons by generation</h3>
+          <h3 style={{ margin: 0 }}>Osobe po generacijama</h3>
           {persons.length === 0 ? (
-            <p style={{ margin: 0 }}>No synthetic persons.</p>
+            <p style={{ margin: 0 }}>Nema sintetičkih osoba.</p>
           ) : filteredGenerations.length === 0 ? (
-            <p style={{ margin: 0 }}>No persons match the current search or filter.</p>
+            <p style={{ margin: 0 }}>Nijedna osoba ne odgovara trenutnoj pretrazi ili filteru.</p>
           ) : viewMode === 'graph' ? (
             <SvgGenerationGraph
               generations={filteredGenerations}
@@ -709,7 +788,7 @@ export default function FamilyTree({
           ) : (
             filteredGenerations.map(({ level, members }) => (
               <div key={level} style={generationGroupStyle}>
-                <h4 style={generationTitleStyle}>Generation {level + 1}</h4>
+                <h4 style={generationTitleStyle}>Generacija {level + 1}</h4>
                 <ul style={listStyle}>
                   {members.map((person) => {
                     const id = personId(person);
@@ -733,7 +812,7 @@ export default function FamilyTree({
                           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline', width: '100%' }}>
                             <strong>{personName(person)}</strong>
                             {birthYear !== null && (
-                              <span style={metaTextStyle}>b. {birthYear}</span>
+                              <span style={metaTextStyle}>rođ. {birthYear}</span>
                             )}
                           </div>
                           <span style={metaTextStyle}>ID: {id}</span>
@@ -748,13 +827,13 @@ export default function FamilyTree({
                               }
                             >
                               {placeholder
-                                ? 'Unresolved placeholder'
+                                ? 'Nerešena osoba'
                                 : isPrivate(person)
-                                  ? 'Private'
-                                  : 'Public'}
+                                  ? 'Privatno'
+                                  : 'Javno'}
                             </span>
                             <span style={badgeNeutral}>
-                              {isLiving(person) ? 'Living' : 'Deceased'}
+                              {livingStatusLabel(person)}
                             </span>
                           </div>
                           <EvidenceBadges records={linked} />
@@ -769,11 +848,11 @@ export default function FamilyTree({
         </div>
 
         <div style={generationGroupStyle}>
-          <h3 style={{ margin: 0 }}>Directed relationships</h3>
+          <h3 style={{ margin: 0 }}>Usmjerene veze</h3>
           {relationships.length === 0 ? (
-            <p style={{ margin: 0 }}>No synthetic relationships.</p>
+            <p style={{ margin: 0 }}>Nema sintetičkih veza.</p>
           ) : filteredRelationships.length === 0 ? (
-            <p style={{ margin: 0 }}>No relationships match the current search or filter.</p>
+            <p style={{ margin: 0 }}>Nijedna veza ne odgovara trenutnoj pretrazi ili filteru.</p>
           ) : (
             <ul style={relListStyle}>
               {filteredRelationships.map((relationship) => {
@@ -782,10 +861,9 @@ export default function FamilyTree({
                 const toId = toPerson(relationship);
                 const fromName = names.get(fromId) ?? fromId;
                 const toName = names.get(toId) ?? toId;
-                const type =
-                  text(relationship.relationshipType) ||
-                  text(relationship.role) ||
-                  'relationship';
+                const type = relationshipTypeLabel(
+                  text(relationship.relationshipType) || text(relationship.role) || 'relationship'
+                );
                 const linked = evidenceForRelationship(evidence, id);
                 return (
                   <li key={id} style={cardStyle}>
@@ -808,7 +886,7 @@ export default function FamilyTree({
                       ({toId})
                     </strong>
                     <div style={badgeRowStyle}>
-                      <span style={badgeNeutral}>Type: {type}</span>
+                      <span style={badgeNeutral}>Tip: {type}</span>
                       <span style={metaTextStyle}>ID: {id}</span>
                     </div>
                     <EvidenceBadges records={linked} />
@@ -825,7 +903,7 @@ export default function FamilyTree({
           style={backdropStyle}
           role="dialog"
           aria-modal="true"
-          aria-label={`Details for ${personName(selectedPerson)}`}
+          aria-label={`Detalji za ${personName(selectedPerson)}`}
           onClick={() => setSelectedPersonId(null)}
         >
           <div style={drawerStyle} onClick={(event) => event.stopPropagation()}>
@@ -839,13 +917,13 @@ export default function FamilyTree({
                 onClick={() => setSelectedPersonId(null)}
                 style={filterButtonBase}
               >
-                Close
+                Zatvori
               </button>
             </div>
 
             <div style={badgeRowStyle}>
               {numberOrNull(selectedPerson.birthYear) !== null && (
-                <span style={badgeNeutral}>b. {numberOrNull(selectedPerson.birthYear)}</span>
+                <span style={badgeNeutral}>rođ. {numberOrNull(selectedPerson.birthYear)}</span>
               )}
               <span
                 style={
@@ -857,20 +935,20 @@ export default function FamilyTree({
                 }
               >
                 {isPlaceholder(selectedPerson)
-                  ? 'Unresolved placeholder'
+                  ? 'Nerešena osoba'
                   : isPrivate(selectedPerson)
-                    ? 'Private'
-                    : 'Public'}
+                    ? 'Privatno'
+                    : 'Javno'}
               </span>
               <span style={badgeNeutral}>
-                {isLiving(selectedPerson) ? 'Living' : 'Deceased'}
+                {livingStatusLabel(selectedPerson)}
               </span>
             </div>
 
             <div style={generationGroupStyle}>
-              <h4 style={{ margin: 0 }}>Relationships ({selectedRelationships.length})</h4>
+              <h4 style={{ margin: 0 }}>Veze ({selectedRelationships.length})</h4>
               {selectedRelationships.length === 0 ? (
-                <p style={{ margin: 0, ...metaTextStyle }}>No linked relationships.</p>
+                <p style={{ margin: 0, ...metaTextStyle }}>Nema povezanih veza.</p>
               ) : (
                 <ul style={relListStyle}>
                   {selectedRelationships.map((rel) => {
@@ -878,8 +956,8 @@ export default function FamilyTree({
                     const fromId = fromPerson(rel);
                     const toId = toPerson(rel);
                     const otherId = fromId === selectedPersonId ? toId : fromId;
-                    const directionLabel = fromId === selectedPersonId ? 'Outgoing →' : '← Incoming';
-                    const type = text(rel.relationshipType) || text(rel.role) || 'relationship';
+                    const directionLabel = fromId === selectedPersonId ? 'Odlazno →' : '← Dolazno';
+                    const type = relationshipTypeLabel(text(rel.relationshipType) || text(rel.role) || 'relationship');
                     return (
                       <li key={id} style={cardStyle}>
                         <span style={metaTextStyle}>
@@ -900,54 +978,28 @@ export default function FamilyTree({
             </div>
 
             <div style={generationGroupStyle}>
-              <h4 style={{ margin: 0 }}>Documents & Photos ({mediaItems.length})</h4>
+              <h4 style={{ margin: 0 }}>Dokumenti i fotografije ({mediaItems.length})</h4>
               {mediaItems.length === 0 ? (
-                <p style={{ margin: 0, ...metaTextStyle }}>No local archive files linked.</p>
+                <p style={{ margin: 0, ...metaTextStyle }}>Nema povezanih lokalnih arhivskih fajlova.</p>
               ) : (
                 <ul style={relListStyle}>
-                  {mediaItems.map((item) => {
-                    const url = `/api/local-media?file=${encodeURIComponent(item.relativePath)}`;
-                    const isImage = ['.jpg', '.jpeg', '.png', '.gif'].includes(item.extension);
-                    return (
-                      <li key={item.relativePath} style={cardStyle}>
-                        <div style={badgeRowStyle}>
-                          <span style={badgeNeutral}>{item.category}</span>
-                          <span style={metaTextStyle}>{item.extension}</span>
-                        </div>
-                        {isImage && (
-                          <a href={url} target="_blank" rel="noreferrer">
-                            <img
-                              src={url}
-                              alt={item.fileName}
-                              style={{
-                                width: '100%',
-                                maxHeight: '220px',
-                                objectFit: 'cover',
-                                borderRadius: '0.375rem',
-                                border: '1px solid #cbd5e1'
-                              }}
-                            />
-                          </a>
-                        )}
-                        <a
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ fontSize: '0.85rem', color: '#1d4ed8', textDecoration: 'underline', wordBreak: 'break-word' }}
-                        >
-                          {item.fileName}
-                        </a>
-                      </li>
-                    );
-                  })}
+                  {mediaItems.map((item) => (
+                    <li key={item.relativePath} style={cardStyle}>
+                      <div style={badgeRowStyle}>
+                        <span style={badgeNeutral}>{mediaCategoryLabel(item.category)}</span>
+                        <span style={metaTextStyle}>{item.extension}</span>
+                      </div>
+                      <FamilyTreeMedia item={item} />
+                    </li>
+                  ))}
                 </ul>
               )}
             </div>
 
             <div style={generationGroupStyle}>
-              <h4 style={{ margin: 0 }}>Evidence & Claims ({selectedEvidence.length})</h4>
+              <h4 style={{ margin: 0 }}>Dokazi i tvrdnje ({selectedEvidence.length})</h4>
               {selectedEvidence.length === 0 ? (
-                <p style={{ margin: 0, ...metaTextStyle }}>No linked evidence records.</p>
+                <p style={{ margin: 0, ...metaTextStyle }}>Nema povezanih zapisa dokaza.</p>
               ) : (
                 <ul style={relListStyle}>
                   {selectedEvidence.map((item, idx) => {
@@ -961,14 +1013,14 @@ export default function FamilyTree({
                       <li key={evId} style={cardStyle}>
                         <div style={badgeRowStyle}>
                           <span style={isUnconfirmed ? badgeUnconfirmed : badgeSourced}>
-                            {kind}
+                            {evidenceTypeLabel(kind)}
                           </span>
                           <span style={metaTextStyle}>{evId}</span>
                         </div>
                         <strong>{title}</strong>
                         {description && <span style={{ fontSize: '0.85rem' }}>{description}</span>}
                         {reference && (
-                          <span style={metaTextStyle}>Ref: {reference}</span>
+                          <span style={metaTextStyle}>Referenca: {reference}</span>
                         )}
                       </li>
                     );

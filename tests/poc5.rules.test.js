@@ -46,7 +46,8 @@ async function seedAppUser(uid, role = 'member', status = 'active') {
 }
 
 async function seedEvidence() {
-  const owner = dbFor('owner-1');
+  await seedAppUser('admin-1', 'admin', 'active');
+  const owner = dbFor('admin-1');
   await setDoc(doc(owner, 'evidence', 'evidence-1'), {
     evidenceId: 'evidence-1',
     kind: 'primary_source',
@@ -56,10 +57,12 @@ async function seedEvidence() {
   });
 }
 
-test('owner can create and list owned evidence', async () => {
+test('admin can create evidence and owner can list it', async () => {
+  await seedAppUser('admin-1', 'admin', 'active');
   const owner = dbFor('owner-1');
+  const admin = dbFor('admin-1');
   await assertSucceeds(
-    setDoc(doc(owner, 'evidence', 'evidence-1'), {
+    setDoc(doc(admin, 'evidence', 'evidence-1'), {
       evidenceId: 'evidence-1',
       kind: 'unconfirmed_claim',
       claim: 'Synthetic unconfirmed claim',
@@ -87,12 +90,11 @@ test('other users cannot read or list another owner evidence', async () => {
     )
   );
 
-  const ownEmptyResult = await assertSucceeds(
+  await assertFails(
     getDocs(
       query(collection(other, 'evidence'), where('ownerUid', '==', 'other-1'))
     )
   );
-  expect(ownEmptyResult.empty).toBe(true);
 });
 
 test('evidence rules reject missing ownership and ownership spoofing', async () => {

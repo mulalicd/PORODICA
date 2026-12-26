@@ -13,7 +13,9 @@ service firebase.storage {
     function isActiveMember() {
       return isSignedIn()
         && firestore.exists(appUserPath())
-        && firestore.get(appUserPath()).data.status == 'active';
+        && firestore.get(appUserPath()).data.status == 'active'
+        && (firestore.get(appUserPath()).data.role == 'member'
+          || firestore.get(appUserPath()).data.role == 'admin');
     }
 
     function isAdmin() {
@@ -35,7 +37,7 @@ service firebase.storage {
     }
 
     match /submissions/{uid}/{fileName} {
-      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow read: if isAdmin() || (isActiveMember() && request.auth.uid == uid);
       allow create: if isActiveMember()
         && request.auth.uid == uid
         && isAllowedSubmissionType()

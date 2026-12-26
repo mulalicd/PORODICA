@@ -89,3 +89,16 @@ npm test
 
 Local PoC 4 mapper and access tests: **6/6 Jest tests passed**. The demo
 uses only `demo-roots-poc`, synthetic records, and loopback emulator hosts.
+
+## PoC 8 — knowledge-base administration
+
+Run the synthetic parser and store tests with:
+
+```bash
+npm run test:poc8
+```
+
+Active administrators can open **Uređivanje baze** in the Admin workspace to
+add people or relationships, or upload Markdown/JSON for a preview and diff.
+Applying an import uses stable IDs and merge-only writes; it never deletes
+existing records. The raw family knowledge base is not committed to Git.

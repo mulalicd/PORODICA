@@ -1,16 +1,28 @@
 'use client';
-import SubmissionPanel from '../components/SubmissionPanel';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import SubmissionPanel from '../components/SubmissionPanel';
+import BrandLogo from '../components/BrandLogo';
+import AtlasHome from '../components/atlas/AtlasHome';
+import AuthGate, { type SignupInput } from '../components/auth/AuthGate';
+import AccessStatus from '../components/auth/AccessStatus';
+import CinematicLoader from '../components/auth/CinematicLoader';
+import type { AtlasTheme } from '../components/atlas/FamilyAtlas';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   type User
 } from 'firebase/auth';
-import FamilyTree from '../components/FamilyTree';
 import { auth } from '../lib/firebase';
+import {
+  createPendingAppUser,
+  getAppUser,
+  subscribeToAppUser
+} from '../lib/appUsers';
+import type { AppUserRecord } from '../lib/governance';
 import {
   getExportScope,
   searchPeople,
@@ -27,122 +39,219 @@ const emptyScope: CanonicalScope = {
   searchProjections: []
 };
 
-function recordText(
-  record: Record<string, unknown>,
-  ...keys: string[]
-): string {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.length > 0) {
-      return value;
-    }
-  }
-  return '';
-}
-
-function personOptionLabel(person: Record<string, unknown>): string {
-  const name = recordText(person, 'displayName', 'name') || 'Unresolved Placeholder';
-  return `${name} (${recordText(person, 'personId')})`;
-}
-
-function relationshipOptionLabel(
-  relationship: Record<string, unknown>
-): string {
-  const from =
-    recordText(relationship, 'fromPersonId', 'fromId') || 'unknown';
-  const to = recordText(relationship, 'toPersonId', 'toId') || 'unknown';
-  return `${recordText(relationship, 'relationshipId')} (${from} → ${to})`;
-}
-
-function evidenceTitle(evidence: Record<string, unknown>): string {
-  return (
-    recordText(evidence, 'title', 'reference', 'recordReference', 'claim') ||
-    recordText(evidence, 'evidenceId') ||
-    'Synthetic evidence'
-  );
-}
-
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
-  const [mode, setMode] = useState<'owner' | 'unauthorized'>('unauthorized');
+  const [appUser, setAppUser] = useState<AppUserRecord | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [authActionLoading, setAuthActionLoading] = useState(false);
+  const [booting, setBooting] = useState(true);
   const [scope, setScope] = useState<CanonicalScope>(emptyScope);
   const [results, setResults] = useState<Array<Record<string, unknown>>>([]);
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
+  const [theme, setTheme] = useState<AtlasTheme>('dark');
+  const profileUnsubscribeRef = useRef<(() => void) | null>(null);
+  const authGenerationRef = useRef(0);
+  const dataGenerationRef = useRef(0);
+  const authActionRef = useRef(false);
+  const pendingProfileRef = useRef<AppUserRecord | null>(null);
+  const isAdmin = appUser?.role === 'admin' && appUser.status === 'active';
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        const savedMode = sessionStorage.getItem('roots_demo_mode');
-        if (savedMode === 'owner' || savedMode === 'unauthorized') {
-          setMode(savedMode);
-        }
-        void refreshData(currentUser);
-      } else {
-        setMode('unauthorized');
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+      const generation = ++authGenerationRef.current;
+      dataGenerationRef.current += 1;
+      if (pendingProfileRef.current?.uid !== currentUser?.uid) {
+        pendingProfileRef.current = null;
       }
+      profileUnsubscribeRef.current?.();
+      profileUnsubscribeRef.current = null;
+      setUser(currentUser);
+      setScope(emptyScope);
+      setResults([]);
+      if (!currentUser) {
+        authActionRef.current = false;
+        setAuthActionLoading(false);
+        setAppUser(null);
+        setAuthLoading(false);
+        setProfileLoading(false);
+        setMessage('');
+        return;
+      }
+      setProfileLoading(true);
+      profileUnsubscribeRef.current = subscribeToAppUser(
+        currentUser.uid,
+        (snapshot) => {
+          if (!active || generation !== authGenerationRef.current) return;
+          const dataGeneration = ++dataGenerationRef.current;
+          const profile = snapshot ?? (
+            pendingProfileRef.current?.uid === currentUser.uid
+              ? pendingProfileRef.current
+              : null
+          );
+          if (snapshot && pendingProfileRef.current?.uid === currentUser.uid) {
+            pendingProfileRef.current = null;
+          }
+          if (authActionRef.current && !profile) {
+            setAppUser(null);
+            setAuthLoading(false);
+            return;
+          }
+          authActionRef.current = false;
+          setAuthActionLoading(false);
+          setAppUser(profile);
+          setAuthLoading(false);
+          setProfileLoading(false);
+          if (profile?.status === 'active') {
+            void refreshData(currentUser, profile, dataGeneration);
+          } else {
+            setScope(emptyScope);
+            setResults([]);
+          }
+        },
+        (error) => {
+          if (!active || generation !== authGenerationRef.current) return;
+          dataGenerationRef.current += 1;
+          authActionRef.current = false;
+          setAuthActionLoading(false);
+          setAppUser(null);
+          setAuthLoading(false);
+          setProfileLoading(false);
+          setScope(emptyScope);
+          setResults([]);
+          setMessage(error.message || 'Profil nije dostupan.');
+        }
+      );
     });
+    return () => {
+      active = false;
+      authGenerationRef.current += 1;
+      unsubscribeAuth();
+      profileUnsubscribeRef.current?.();
+    };
   }, []);
 
-  async function refreshData(activeUser: User): Promise<void> {
+  async function refreshData(
+    activeUser: User,
+    profile?: AppUserRecord | null,
+    dataGeneration = dataGenerationRef.current
+  ): Promise<void> {
+    if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
     try {
+      const initialProfile = profile ?? await getAppUser(activeUser.uid);
+      if (
+        auth.currentUser?.uid !== activeUser.uid ||
+        dataGeneration !== dataGenerationRef.current ||
+        initialProfile?.status !== 'active'
+      ) {
+        setScope(emptyScope);
+        setResults([]);
+        return;
+      }
       const nextScope = await getExportScope(activeUser.uid);
+      if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
+      const nextResults = await searchPeople('');
+      if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
+      const latestProfile = await getAppUser(activeUser.uid);
+      if (
+        auth.currentUser?.uid !== activeUser.uid ||
+        dataGeneration !== dataGenerationRef.current ||
+        latestProfile?.status !== 'active'
+      ) {
+        setScope(emptyScope);
+        setResults([]);
+        return;
+      }
       setScope(nextScope);
-      setResults(await searchPeople(''));
+      setResults(nextResults);
       setMessage('');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to load data');
+      if (auth.currentUser?.uid !== activeUser.uid || dataGeneration !== dataGenerationRef.current) return;
+      setScope(emptyScope);
+      setResults([]);
+      setMessage(error instanceof Error ? error.message : 'Podaci se ne mogu učitati');
     }
   }
 
-  async function signInAsAdmin(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (!adminEmail || !adminPassword) {
-      setMessage('Unesite admin email i lozinku.');
-      return;
-    }
-    try {
-      const credential = await signInWithEmailAndPassword(auth, adminEmail, adminPassword);
-      sessionStorage.setItem('roots_demo_mode', 'owner');
-      setMode('owner');
-      setUser(credential.user);
-      setAdminPassword('');
-      await refreshData(credential.user);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
-    }
+  async function login(email: string, password: string): Promise<void> {
+    setMessage('');
+    pendingProfileRef.current = null;
+    await signInWithEmailAndPassword(auth, email, password);
   }
 
-  async function demoSignInAsViewer(): Promise<void> {
-    try {
-      const credential = await signInAnonymously(auth);
-      sessionStorage.setItem('roots_demo_mode', 'unauthorized');
-      setMode('unauthorized');
-      setUser(credential.user);
-      await refreshData(credential.user);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed');
-    }
-  }
-
-  async function signOutDemo(): Promise<void> {
-    await signOut(auth);
-    setUser(null);
-    setAdminPassword('');
-    sessionStorage.removeItem('roots_demo_mode');
-    setMode('unauthorized');
+  async function signup(input: SignupInput): Promise<void> {
+    setMessage('');
+    authActionRef.current = true;
+    dataGenerationRef.current += 1;
+    pendingProfileRef.current = null;
     setScope(emptyScope);
     setResults([]);
+    setAuthActionLoading(true);
+    setProfileLoading(true);
+    try {
+      const credential = await createUserWithEmailAndPassword(auth, input.email, input.password);
+      await credential.user.getIdToken();
+      const profile = await createPendingAppUser(
+        credential.user.uid,
+        credential.user.email ?? input.email,
+        input.displayName
+      );
+      pendingProfileRef.current = profile;
+      if (auth.currentUser?.uid === credential.user.uid) {
+        authActionRef.current = false;
+        setAuthActionLoading(false);
+        setAppUser(profile);
+        setAuthLoading(false);
+        setProfileLoading(false);
+      }
+    } catch (error) {
+      pendingProfileRef.current = null;
+      if (auth.currentUser) await signOut(auth).catch(() => undefined);
+      authActionRef.current = false;
+      setAuthActionLoading(false);
+      setProfileLoading(false);
+      throw error;
+    }
+  }
+
+  async function signOutUser(): Promise<void> {
+    dataGenerationRef.current += 1;
+    await signOut(auth);
+    authActionRef.current = false;
+    pendingProfileRef.current = null;
+    setAuthActionLoading(false);
+    setUser(null);
+    setAppUser(null);
+    setScope(emptyScope);
+    setResults([]);
+    setMessage('');
+    sessionStorage.removeItem('roots_demo_mode');
+  }
+
+  async function checkStatus(): Promise<void> {
+    if (!user) return;
+    setProfileLoading(true);
+    try {
+      const profile = await getAppUser(user.uid);
+      if (auth.currentUser?.uid !== user.uid) return;
+      setAppUser(profile);
+      if (profile?.status === 'active') await refreshData(user, profile);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Status nije dostupan.');
+    } finally {
+      setProfileLoading(false);
+    }
   }
 
   async function addPerson(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!user || mode !== 'owner') {
-      return;
-    }
+    if (!user || !isAdmin) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const placeholder = data.get('placeholder') === 'on';
@@ -160,28 +269,23 @@ export default function Home() {
         user.uid
       );
       form.reset();
-      await refreshData(user);
+      await refreshData(user, appUser);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add person');
+      setMessage(error instanceof Error ? error.message : 'Osoba se ne može dodati');
     }
   }
 
-  async function addRelationship(
-    event: FormEvent<HTMLFormElement>
-  ): Promise<void> {
+  async function addRelationship(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!user || mode !== 'owner') {
-      return;
-    }
+    if (!user || !isAdmin) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const cardinality = String(data.get('cardinality'));
-    const cardinalityRule =
-      cardinality === 'one-to-one'
-        ? { min: 1, max: 1 }
-        : cardinality === 'one-to-many'
-          ? { min: 1, max: null }
-          : { min: 0, max: null };
+    const cardinalityRule = cardinality === 'one-to-one'
+      ? { min: 1, max: 1 }
+      : cardinality === 'one-to-many'
+        ? { min: 1, max: null }
+        : { min: 0, max: null };
     try {
       await writeRelationship(
         {
@@ -197,17 +301,15 @@ export default function Home() {
         user.uid
       );
       form.reset();
-      await refreshData(user);
+      await refreshData(user, appUser);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add relationship');
+      setMessage(error instanceof Error ? error.message : 'Veza se ne može dodati');
     }
   }
 
   async function addEvidence(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!user || mode !== 'owner') {
-      return;
-    }
+    if (!user || !isAdmin) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const personId = String(data.get('personId') ?? '');
@@ -218,11 +320,9 @@ export default function Home() {
     const reference = String(data.get('reference') ?? '').trim();
     try {
       if ((!personId && !relationshipId) || (personId && relationshipId)) {
-        throw new Error('Link evidence to exactly one person or relationship');
+        throw new Error('Povežite dokaz tačno s jednom osobom ili vezom');
       }
-      if (!title && !description && !reference) {
-        throw new Error('Evidence text is required');
-      }
+      if (!title && !description && !reference) throw new Error('Tekst dokaza je obavezan');
       const input: Record<string, unknown> = {
         evidenceId: `synthetic-evidence-${Date.now()}`,
         kind,
@@ -232,36 +332,30 @@ export default function Home() {
         subjectPersonId: personId || undefined,
         subjectRelationshipId: relationshipId || undefined
       };
-      if (kind === 'primary_source') {
-        input.reference = reference || title || description;
-      } else if (kind === 'record') {
-        input.recordReference = reference || title || description;
-      } else if (kind === 'unconfirmed_claim') {
-        input.claim = description || reference || title;
-      } else {
-        throw new Error('Unsupported evidence type');
-      }
+      if (kind === 'primary_source') input.reference = reference || title || description;
+      else if (kind === 'record') input.recordReference = reference || title || description;
+      else if (kind === 'unconfirmed_claim') input.claim = description || reference || title;
+      else throw new Error('Tip dokaza nije podržan');
       await writeEvidence(input, user.uid);
       form.reset();
-      await refreshData(user);
+      await refreshData(user, appUser);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to add evidence');
+      setMessage(error instanceof Error ? error.message : 'Dokaz se ne može dodati');
     }
   }
 
   async function runSearch(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!isAdmin && appUser?.status !== 'active') return;
     try {
       setResults(await searchPeople(query));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Search failed');
+      setMessage(error instanceof Error ? error.message : 'Pretraga nije uspjela');
     }
   }
 
   async function downloadExport(kind: 'bundle' | 'gedcom'): Promise<void> {
-    if (!user) {
-      return;
-    }
+    if (!user || !isAdmin) return;
     try {
       const exportScope = await getExportScope(user.uid);
       const token = await user.getIdToken();
@@ -276,261 +370,108 @@ export default function Home() {
           body: JSON.stringify(exportScope)
         }
       );
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
+      if (!response.ok) throw new Error(await response.text());
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download =
-        kind === 'bundle'
-          ? 'roots-lossless-bundle.json'
-          : 'roots-gedcom-loss-report.zip';
+      anchor.download = kind === 'bundle'
+        ? 'roots-lossless-bundle.json'
+        : 'roots-gedcom-loss-report.zip';
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Export failed');
+      setMessage(error instanceof Error ? error.message : 'Izvoz nije uspio');
     }
   }
 
+  const submissionPanel = (
+    <SubmissionPanel
+      persons={scope.persons.map((person) => ({
+        personId: String(person.personId ?? ''),
+        displayName: String(person.displayName ?? person.name ?? person.personId ?? '')
+      }))}
+      currentUserUid={user?.uid ?? ''}
+      isAdmin={isAdmin}
+      onPromoted={() => { if (user && appUser) void refreshData(user, appUser); }}
+    />
+  );
+
+  if (booting) {
+    return <CinematicLoader onComplete={() => setBooting(false)} />;
+  }
+  if (authLoading || profileLoading || authActionLoading) {
+    return (
+      <main className="atlas-auth-loading" role="status" aria-live="polite">
+        <BrandLogo className="atlas-brand-mark" />
+        <strong>Porodica</strong>
+        <span>Učitavanje arhivskog pristupa…</span>
+      </main>
+    );
+  }
+  if (!user) {
+    return (
+      <AuthGate
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onLogin={login}
+        onSignup={signup}
+      />
+    );
+  }
+  if (!appUser) {
+    return (
+      <AccessStatus
+        status="missing"
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSignOut={signOutUser}
+      />
+    );
+  }
+  if (appUser.status === 'pending') {
+    return (
+      <AccessStatus
+        status="pending"
+        displayName={appUser.displayName}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSignOut={signOutUser}
+        onCheckStatus={checkStatus}
+      />
+    );
+  }
+  if (appUser.status !== 'active') {
+    return (
+      <AccessStatus
+        status={appUser.status}
+        displayName={appUser.displayName}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSignOut={signOutUser}
+      />
+    );
+  }
+
   return (
-    <main style={{ fontFamily: 'sans-serif', maxWidth: '60rem', margin: '0 auto', padding: '1rem' }}>
-      <h1>ROOTS synthetic family tree</h1>
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <button onClick={demoSignInAsViewer}>Sign in as Unauthorized Viewer</button>
-        <button onClick={signOutDemo} disabled={!user}>Sign out</button>
-      </div>
-      <section aria-label="Admin sign in">
-        <h2>Admin sign in</h2>
-        <form onSubmit={signInAsAdmin} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <input
-            aria-label="Admin email"
-            type="email"
-            autoComplete="email"
-            placeholder="Admin email"
-            value={adminEmail}
-            onChange={(event) => setAdminEmail(event.target.value)}
-            required
-          />
-          <input
-            aria-label="Admin password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="Admin password"
-            value={adminPassword}
-            onChange={(event) => setAdminPassword(event.target.value)}
-            required
-          />
-          <button type="submit">Sign in as Owner</button>
-        </form>
-      </section>
-      <p>{user ? `Signed in: ${user.uid} (${mode})` : 'Not signed in'}</p>
-      {message && <p role="alert">{message}</p>}
-
-      <section>
-        <h2>Add synthetic person</h2>
-        <form onSubmit={addPerson} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <label>
-            Display name
-            <input name="displayName" type="text" />
-          </label>
-          <label>
-            <input name="isLiving" type="checkbox" defaultChecked /> isLiving
-          </label>
-          <label>
-            <input name="placeholder" type="checkbox" /> unresolved placeholder
-          </label>
-          <button type="submit" disabled={!user || mode !== 'owner'}>Add person</button>
-        </form>
-      </section>
-
-      <section>
-        <h2>Add directed relationship</h2>
-        <form onSubmit={addRelationship} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <input name="fromPersonId" placeholder="fromPersonId" required />
-          <input name="toPersonId" placeholder="toPersonId" required />
-          <select name="direction" defaultValue="parent_to_child">
-            <option value="parent_to_child">parent_to_child</option>
-            <option value="child_to_parent">child_to_parent</option>
-          </select>
-          <input name="role" defaultValue="parent" required />
-          <input name="relationshipType" defaultValue="biological" required />
-          <select name="cardinality" defaultValue="one-to-one">
-            <option value="one-to-one">one-to-one</option>
-            <option value="one-to-many">one-to-many</option>
-            <option value="many-to-many">many-to-many</option>
-          </select>
-          <button type="submit" disabled={!user || mode !== 'owner'}>Add relationship</button>
-        </form>
-      </section>
-
-      <section>
-        <h2>Add evidence</h2>
-        <form onSubmit={addEvidence} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <label>
-            Evidence type
-            <select name="kind" defaultValue="primary_source">
-              <option value="primary_source">Primary source</option>
-              <option value="record">Record</option>
-              <option value="unconfirmed_claim">Unconfirmed claim</option>
-            </select>
-          </label>
-          <label>
-            Title
-            <input name="title" type="text" />
-          </label>
-          <label>
-            Description
-            <textarea name="description" rows={3} />
-          </label>
-          <label>
-            Reference / claim / record reference
-            <input name="reference" type="text" />
-          </label>
-          <label>
-            Person
-            <select name="personId" defaultValue="">
-              <option value="">No person</option>
-              {scope.persons.map((person, index) => (
-                <option
-                  key={String(person.personId ?? index)}
-                  value={String(person.personId ?? '')}
-                >
-                  {personOptionLabel(person)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Relationship
-            <select name="relationshipId" defaultValue="">
-              <option value="">No relationship</option>
-              {scope.relationships.map((relationship, index) => (
-                <option
-                  key={String(relationship.relationshipId ?? index)}
-                  value={String(relationship.relationshipId ?? '')}
-                >
-                  {relationshipOptionLabel(relationship)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" disabled={!user || mode !== 'owner'}>
-            Add evidence
-          </button>
-        </form>
-      </section>
-
-      <section>
-        <h2>Evidence</h2>
-        {scope.evidence.length === 0 ? (
-          <p>No synthetic evidence.</p>
-        ) : (
-          <ul style={{ display: 'grid', gap: '0.5rem', padding: 0, listStyle: 'none' }}>
-            {scope.evidence.map((evidence, index) => {
-              const unconfirmed = evidence.kind === 'unconfirmed_claim';
-              const primary = evidence.kind === 'primary_source';
-              const badge = unconfirmed
-                ? 'Unconfirmed claim'
-                : primary
-                  ? 'Primary source'
-                  : 'Record';
-              const background = unconfirmed
-                ? '#fff4ce'
-                : primary
-                  ? '#dcfce7'
-                  : '#e2e8f0';
-              const link = recordText(evidence, 'subjectPersonId')
-                ? `Person: ${recordText(evidence, 'subjectPersonId')}`
-                : `Relationship: ${recordText(evidence, 'subjectRelationshipId') || 'unknown'}`;
-              return (
-                <li
-                  key={String(evidence.evidenceId ?? index)}
-                  style={{
-                    display: 'grid',
-                    gap: '0.25rem',
-                    padding: '0.5rem',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '0.25rem'
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <strong>{evidenceTitle(evidence)}</strong>
-                    <span style={{ padding: '0.1rem 0.4rem', borderRadius: '0.25rem', background }}>
-                      {badge}
-                    </span>
-                  </div>
-                  <span>
-                    {recordText(evidence, 'description', 'claim', 'reference', 'recordReference')}
-                  </span>
-                  <small>
-                    {recordText(evidence, 'evidenceId')} · {link}
-                  </small>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <FamilyTree
-        persons={scope.persons}
-        relationships={scope.relationships}
-        evidence={scope.evidence}
-      />
-      <SubmissionPanel
-        persons={scope.persons.map((p) => ({
-          personId: String(p.personId ?? ''),
-          displayName: String(p.displayName ?? p.name ?? p.personId ?? '')
-        }))}
-        currentUserUid={user?.uid ?? ''}
-        isAdmin={mode === 'owner'}
-        onPromoted={() => { if (user) void refreshData(user); }}
-      />
-
-      <section>
-        <h2>Search</h2>
-        <form onSubmit={runSearch} style={{ display: 'grid', gap: '0.5rem', maxWidth: '32rem' }}>
-          <label htmlFor="person-search" style={{ display: 'block', marginBottom: '0.5rem' }}>
-            Search synthetic people
-          </label>
-          <input
-            id="person-search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <button type="submit" disabled={!user}>Search</button>
-        </form>
-        <ul style={{ marginTop: '0.75rem' }}>
-          {results.map((projection, index) => (
-            <li key={String(projection.projectionId ?? index)}>
-              {String(projection.normalizedName ?? projection.entityId ?? 'projection')} —{' '}
-              {String(projection.privacyClass ?? 'private')}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section>
-        <h2>Export</h2>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => downloadExport('bundle')} disabled={!user || mode !== 'owner'}>
-            Download Lossless JSON Bundle
-          </button>
-          <button type="button" onClick={() => downloadExport('gedcom')} disabled={!user || mode !== 'owner'}>
-            Download GEDCOM + loss-report.json
-          </button>
-        </div>
-      </section>
-
-      <section>
-        <h2>Canonical scope counts</h2>
-        <p>
-          Persons: {scope.persons.length}; relationships: {scope.relationships.length};
-          evidence: {scope.evidence.length}; projections: {scope.searchProjections.length}
-        </p>
-      </section>
-    </main>
+    <AtlasHome
+      scope={scope}
+      user={user}
+      appUser={appUser}
+      theme={theme}
+      onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      message={message}
+      query={query}
+      setQuery={setQuery}
+      results={results}
+      submissionPanel={submissionPanel}
+      onSignOut={signOutUser}
+      onAddPerson={addPerson}
+      onAddRelationship={addRelationship}
+      onAddEvidence={addEvidence}
+      onSearch={runSearch}
+      onDownloadExport={downloadExport}
+      onPromoted={() => { if (user && appUser) void refreshData(user, appUser); }}
+    />
   );
 }

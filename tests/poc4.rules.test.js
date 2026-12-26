@@ -46,7 +46,8 @@ async function seedAppUser(uid, role = 'member', status = 'active') {
 
 async function seed() {
   await seedAppUser('owner-1');
-  const owner = dbFor('owner-1');
+  await seedAppUser('admin-1', 'admin', 'active');
+  const owner = dbFor('admin-1');
   await setDoc(doc(owner, 'persons', 'living-1'), {
     personId: 'living-1',
     name: 'Test Person A',
@@ -133,7 +134,7 @@ test('unauthorized users cannot list or read another owner\'s living persons', a
   );
   await assertFails(getDoc(doc(other, 'persons', 'living-1')));
 
-  const ownEmptyResult = await assertSucceeds(
+  await assertFails(
     getDocs(
       query(
         collection(other, 'persons'),
@@ -143,5 +144,4 @@ test('unauthorized users cannot list or read another owner\'s living persons', a
       )
     )
   );
-  expect(ownEmptyResult.empty).toBe(true);
 });

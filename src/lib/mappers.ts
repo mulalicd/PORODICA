@@ -7,7 +7,7 @@ export interface ProjectionPersonInput {
   displayName?: string;
   givenName?: string;
   familyName?: string;
-  isLiving: boolean;
+  isLiving?: boolean;
   visibility: 'private' | 'authorized_disclosure' | 'public';
   branchScope: string;
 }
@@ -85,7 +85,9 @@ export function personFromFirestore(
     personId: data.personId,
     recordKind: data.placeholder === true ? 'placeholder' : 'real',
     placeholderStatus: data.placeholder === true ? 'unresolved' : 'resolved',
-    isLiving: data.isLiving ?? data.living ?? true,
+    isLiving: data.livingStatus === 'unknown'
+      ? undefined
+      : data.isLiving ?? data.living ?? true,
     visibility: data.visibility ?? data.privacyClass ?? 'private',
     ownerUid: data.ownerUid,
     displayName: data.displayName ?? data.name
@@ -166,11 +168,13 @@ export function projectionInputFromPerson(
     givenName: typeof data.givenName === 'string' ? data.givenName : undefined,
     familyName: typeof data.familyName === 'string' ? data.familyName : undefined,
     isLiving:
-      typeof data.isLiving === 'boolean'
-        ? data.isLiving
-        : typeof data.living === 'boolean'
-          ? data.living
-          : true,
+      data.livingStatus === 'unknown'
+        ? undefined
+        : typeof data.isLiving === 'boolean'
+          ? data.isLiving
+          : typeof data.living === 'boolean'
+            ? data.living
+            : true,
     visibility:
       visibility === 'authorized_disclosure' || visibility === 'public'
         ? visibility

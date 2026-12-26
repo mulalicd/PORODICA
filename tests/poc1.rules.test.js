@@ -24,6 +24,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await env.clearFirestore();
+  await seedAppUser('owner-a');
+  await seedAppUser('admin-1', 'admin', 'active');
 });
 
 function dbFor(uid) {
@@ -37,10 +39,11 @@ async function seedAppUser(uid, role = 'member', status = 'active') {
 }
 
 describe('person access', () => {
-  test('owner can write and read a living person', async () => {
+  test('admin can write and owner can read a living person', async () => {
+    const admin = dbFor('admin-1');
     const owner = dbFor('owner-a');
     await assertSucceeds(
-      setDoc(doc(owner, 'persons', 'p1'), {
+      setDoc(doc(admin, 'persons', 'p1'), {
         name: 'Synthetic A',
         living: true,
         ownerUid: 'owner-a'
@@ -50,7 +53,7 @@ describe('person access', () => {
   });
 
   test('non-owner without active membership cannot read a living person', async () => {
-    const owner = dbFor('owner-a');
+    const owner = dbFor('admin-1');
     const other = dbFor('user-b');
     await assertSucceeds(
       setDoc(doc(owner, 'persons', 'p1'), {
@@ -64,7 +67,7 @@ describe('person access', () => {
 
   test('active member can read a deceased person', async () => {
     await seedAppUser('user-b');
-    const owner = dbFor('owner-a');
+    const owner = dbFor('admin-1');
     const other = dbFor('user-b');
     await assertSucceeds(
       setDoc(doc(owner, 'persons', 'p2'), {
@@ -100,7 +103,7 @@ describe('person access', () => {
 
 describe('unresolved person access', () => {
   test('person without a name is private from non-members', async () => {
-    const owner = dbFor('owner-a');
+    const owner = dbFor('admin-1');
     const other = dbFor('user-b');
     await assertSucceeds(
       setDoc(doc(owner, 'persons', 'ph1'), {
@@ -112,7 +115,7 @@ describe('unresolved person access', () => {
   });
 
   test('explicit placeholder is private from non-members', async () => {
-    const owner = dbFor('owner-a');
+    const owner = dbFor('admin-1');
     const other = dbFor('user-b');
     await assertSucceeds(
       setDoc(doc(owner, 'persons', 'ph2'), {
@@ -127,6 +130,10 @@ describe('unresolved person access', () => {
 });
 
 describe('relationship ownership', () => {
+  beforeEach(async () => {
+    await seedAppUser('user-b');
+  });
+
   const base = {
     fromId: 'p1',
     toId: 'p2',
@@ -135,8 +142,8 @@ describe('relationship ownership', () => {
     ownerUid: 'user-b'
   };
 
-  test('owner can create a relationship', async () => {
-    const user = dbFor('user-b');
+  test('admin can create a relationship', async () => {
+    const user = dbFor('admin-1');
     await assertSucceeds(addDoc(collection(user, 'relationships'), base));
   });
 
@@ -166,11 +173,12 @@ describe('relationship ownership', () => {
 });
 
 describe('ancillary collections', () => {
-  test('searchProjections are writable only by their owner', async () => {
-    const owner = dbFor('owner-a');
+  test('admin can write projections and active members cannot', async () => {
+    await seedAppUser('user-b', 'member', 'active');
+    const admin = dbFor('admin-1');
     const other = dbFor('user-b');
     await assertSucceeds(
-      setDoc(doc(owner, 'searchProjections', 's1'), {
+      setDoc(doc(admin, 'searchProjections', 's1'), {
         searchName: 'x',
         ownerUid: 'owner-a'
       })

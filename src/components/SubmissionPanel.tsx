@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ChangeEvent, type CSSProperties, type FormEvent, useEffect } from 'react';
+import { useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent, useEffect } from 'react';
 import {
   validateSubmissionInput,
   type SubmissionRecord,
@@ -15,7 +15,9 @@ import { collection,
   updateDoc,
   where, writeBatch } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, storage } from '../lib/firebase';
+import { auth, db, storage } from '../lib/firebase';
+import { useResolvedMedia } from './atlas/useMediaSource';
+import type { AtlasMediaItem } from './atlas/atlasModel';
 
 interface PersonOption {
   personId: string;
@@ -117,6 +119,44 @@ function buildSearchTokens(displayName: string): string[] {
   return Array.from(tokens);
 }
 
+function SubmissionAttachment({ item, isImage }: { item: SubmissionRecord; isImage: boolean }) {
+  const mediaItem = useMemo<AtlasMediaItem>(() => ({
+    id: item.submissionId,
+    src: item.fileRef ?? '',
+    title: item.fileName,
+    date: '',
+    location: '',
+    sourceType: '',
+    kind: isImage ? 'image' : 'document',
+    evidence: {}
+  }), [isImage, item.fileRef, item.fileName, item.submissionId]);
+  const resolvedItems = useResolvedMedia([mediaItem]);
+  const url = resolvedItems[0]?.src ?? '';
+  if (!url) return <span style={{ color: '#64748b' }}>Prilog nije dostupan</span>;
+  return (
+    <>
+      {isImage ? (
+        <a href={url} target="_blank" rel="noreferrer">
+          <img
+            src={url}
+            alt={item.fileName}
+            style={{
+              maxWidth: '100%',
+              maxHeight: '160px',
+              objectFit: 'cover',
+              borderRadius: '0.375rem',
+              border: '1px solid #cbd5e1'
+            }}
+          />
+        </a>
+      ) : null}
+      <a href={url} target="_blank" rel="noreferrer" style={{ color: '#1d4ed8', fontSize: '0.8rem' }}>
+        Otvori priloženi fajl
+      </a>
+    </>
+  );
+}
+
 export default function SubmissionPanel({
   persons,
   currentUserUid,
@@ -151,7 +191,7 @@ export default function SubmissionPanel({
         if (active) setSubmissions(rows);
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Gre?ka pri u?itavanju prijedloga iz baze.');
+          setError(err instanceof Error ? err.message : 'Greška pri učitavanju prijedloga iz baze.');
         }
       }
     }
@@ -171,6 +211,19 @@ export default function SubmissionPanel({
       return `Novi član: ${item.proposedPersonName || 'nije navedeno'}`;
     }
     return personNameMap.get(item.targetPersonId) ?? item.targetPersonId;
+  }
+
+  function submissionStatusLabel(status: SubmissionRecord['status']): string {
+    if (status === 'approved') return 'Odobreno';
+    if (status === 'rejected') return 'Odbijeno';
+    return 'Na čekanju';
+  }
+
+  function submissionCategoryLabel(category: SubmissionRecord['category']): string {
+    if (category === 'photo') return 'Fotografija';
+    if (category === 'document') return 'Dokument';
+    if (category === 'correction') return 'Ispravka';
+    return 'Ostalo';
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -205,10 +258,15 @@ export default function SubmissionPanel({
         if (process.env.NEXT_PUBLIC_USE_EMULATORS === 'true') {
           const body = new FormData();
           body.append('file', selectedFile);
-          const res = await fetch('/api/submissions/upload', { method: 'POST', body });
+          const token = await auth.currentUser?.getIdToken();
+          const res = await fetch('/api/submissions/upload', {
+            method: 'POST',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            body
+          });
           const data = await res.json();
           if (!res.ok) {
-            setError(data.error || 'Upload nije uspio.');
+            setError(data.error || 'Učitavanje nije uspjelo.');
             return;
           }
           uploadedUrl = data.url;
@@ -224,7 +282,7 @@ export default function SubmissionPanel({
           uploadedUrl = await getDownloadURL(fileRef);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Greška pri uploadu fajla.');
+        setError(err instanceof Error ? err.message : 'Greška pri učitavanju fajla.');
         return;
       } finally {
         setUploading(false);
@@ -262,7 +320,7 @@ export default function SubmissionPanel({
     setFileName('');
     setDescription('');
     setProposedPersonName('');
-    setNotice('Prijedlog i prilog su poslani i čekaju odobrenje administratora (status: pending).');
+    setNotice('Prijedlog i prilog su poslani i čekaju odobrenje administratora (status: na čekanju).');
   }
 
   async function handleReview(submissionId: string, decision: 'approved' | 'rejected') {
@@ -365,7 +423,7 @@ export default function SubmissionPanel({
           : 'Prijedlog odbijen.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'A?uriranje statusa u Firestore nije uspjelo.');
+      setError(err instanceof Error ? err.message : 'Ažuriranje statusa u Firestore nije uspjelo.');
       return;
     }
 
@@ -381,11 +439,11 @@ export default function SubmissionPanel({
   const pendingCount = submissions.filter((s) => s.status === 'pending').length;
 
   return (
-    <section aria-label="Moderation and submissions" style={panelStyle}>
+    <section aria-label="Prijedlozi i moderacija" style={panelStyle}>
       <div>
         <h2 style={{ margin: 0 }}>Prijedlozi i moderacija (OD-17)</h2>
         <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#475569' }}>
-          Uloga: <strong>{isAdmin ? 'Administrator (Davor Mulalić)' : 'Član'}</strong> · Prijedloga na čekanju: <strong>{pendingCount}</strong>
+          Uloga: <strong>{isAdmin ? 'Administrator' : 'Član'}</strong> · Prijedloga na čekanju: <strong>{pendingCount}</strong>
         </p>
       </div>
 
@@ -432,10 +490,10 @@ export default function SubmissionPanel({
               onChange={(e) => setCategory(e.target.value as SubmissionRecord['category'])}
               style={inputStyle}
             >
-              <option value="photo">Slika (photo)</option>
-              <option value="document">Dokument (document)</option>
-              <option value="correction">Ispravka podatka (correction)</option>
-              <option value="other">Ostalo (other)</option>
+              <option value="photo">Slika</option>
+              <option value="document">Dokument</option>
+              <option value="correction">Ispravka podatka</option>
+              <option value="other">Ostalo</option>
             </select>
           </label>
 
@@ -480,12 +538,12 @@ export default function SubmissionPanel({
           {notice && <p style={{ margin: 0, fontSize: '0.85rem', color: '#166534' }}>{notice}</p>}
 
           <button type="submit" disabled={uploading} style={buttonStyle}>
-            {uploading ? 'Uploadujem...' : 'Pošalji prijedlog na odobrenje'}
+            {uploading ? 'Učitavam...' : 'Pošalji prijedlog na odobrenje'}
           </button>
         </form>
 
         <div style={cardStyle}>
-          <h3 style={{ margin: 0, fontSize: '1rem' }}>Admin Moderation Queue ({submissions.length})</h3>
+          <h3 style={{ margin: 0, fontSize: '1rem' }}>{isAdmin ? `Moderacija prijedloga (${submissions.length})` : `Moji prijedlozi (${submissions.length})`}</h3>
           {submissions.length === 0 ? (
             <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
               Trenutno nema poslanih prijedloga u redu čekanja.
@@ -508,37 +566,13 @@ export default function SubmissionPanel({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                       <strong>{item.fileName}</strong>
-                      <span style={statusBadgeStyle(item.status)}>{item.status}</span>
+                      <span style={statusBadgeStyle(item.status)}>{submissionStatusLabel(item.status)}</span>
                     </div>
                     <span style={{ color: '#475569' }}>
-                      Odnosi se na: <strong>{formatTarget(item)}</strong> · Kategorija: {item.category}
+                      Odnosi se na: <strong>{formatTarget(item)}</strong> · Kategorija: {submissionCategoryLabel(item.category)}
                     </span>
                     <span>{item.description}</span>
-                    {isImg && item.fileRef && (
-                      <a href={item.fileRef} target="_blank" rel="noreferrer">
-                        <img
-                          src={item.fileRef}
-                          alt={item.fileName}
-                          style={{
-                            maxWidth: '100%',
-                            maxHeight: '160px',
-                            objectFit: 'cover',
-                            borderRadius: '0.375rem',
-                            border: '1px solid #cbd5e1'
-                          }}
-                        />
-                      </a>
-                    )}
-                    {item.fileRef && (
-                      <a
-                        href={item.fileRef}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ color: '#1d4ed8', textDecoration: 'underline', fontSize: '0.8rem' }}
-                      >
-                        Otvori priloženi fajl
-                      </a>
-                    )}
+                    {item.fileRef ? <SubmissionAttachment item={item} isImage={Boolean(isImg)} /> : null}
                     {isAdmin && item.status === 'pending' && (
                       <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem' }}>
                         <button

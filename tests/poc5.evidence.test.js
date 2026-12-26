@@ -154,7 +154,7 @@ test('reports unconfirmed claims in the GEDCOM loss report', () => {
         entityType: 'evidence',
         entityId: 'evidence-claim',
         field: 'kind',
-        reason: 'Unconfirmed claims are not mapped by the minimal GEDCOM stub'
+        reason: 'Nepotvrđene tvrdnje minimalni GEDCOM izvoz ne mapira'
       }),
       expect.objectContaining({
         entityType: 'evidence',

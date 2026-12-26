@@ -12,7 +12,9 @@ service cloud.firestore {
     function isActiveMember() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/app_users/$(request.auth.uid)) &&
-        userDoc(request.auth.uid).data.status == 'active';
+        userDoc(request.auth.uid).data.status == 'active' &&
+        (userDoc(request.auth.uid).data.role == 'member' ||
+         userDoc(request.auth.uid).data.role == 'admin');
     }
 
     function isAdmin() {
@@ -20,40 +22,63 @@ service cloud.firestore {
         userDoc(request.auth.uid).data.role == 'admin';
     }
 
-    function isOwnerResource() {
+    function isSelfSignup(uid) {
       return isSignedIn() &&
-        resource.data != null &&
-        'ownerUid' in resource.data &&
-        resource.data.ownerUid == request.auth.uid;
+        request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly([
+          'displayName', 'email', 'role', 'status', 'createdAt'
+        ]) &&
+        request.resource.data.role == 'member' &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() > 0 &&
+        request.resource.data.email is string &&
+        request.resource.data.email.size() > 0 &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.createdAt is string;
+    }
+
+    function isSelfLockout(uid) {
+      return request.auth.uid == uid &&
+        (request.resource.data.role != 'admin' ||
+         request.resource.data.status != 'active');
+    }
+
+    function hasValidAppUserState() {
+      return request.resource.data.role in ['member', 'admin'] &&
+        request.resource.data.status in ['pending', 'active', 'rejected', 'suspended', 'revoked'];
     }
 
     match /app_users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
-      allow write: if isAdmin();
+      allow create: if (isAdmin() && hasValidAppUserState()) || isSelfSignup(uid);
+      allow update: if isAdmin() && hasValidAppUserState() && !isSelfLockout(uid);
+      allow delete: if isAdmin() && request.auth.uid != uid;
     }
 
     match /persons/{personId} {
-      allow read: if isActiveMember() || isOwnerResource();
-      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember();
+      allow create, update, delete: if isAdmin();
     }
 
     match /relationships/{relationshipId} {
-      allow read: if isActiveMember() || isOwnerResource();
-      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember();
+      allow create, update, delete: if isAdmin();
     }
 
     match /evidence/{evidenceId} {
-      allow read: if isActiveMember() || isOwnerResource();
-      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember();
+      allow create, update, delete: if isAdmin();
     }
 
     match /searchProjections/{projectionId} {
-      allow read: if isActiveMember() || isOwnerResource();
-      allow write: if isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid);
+      allow read: if isActiveMember();
+      allow create, update, delete: if isAdmin();
     }
 
     match /submission_queue/{submissionId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow read: if isAdmin() ||
+        (isActiveMember() && resource.data.submittedByUid == request.auth.uid);
       allow create: if isActiveMember() &&
         request.resource.data.submittedByUid == request.auth.uid &&
         request.resource.data.status == 'pending' &&
